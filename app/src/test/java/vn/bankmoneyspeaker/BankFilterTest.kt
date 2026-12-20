@@ -1,0 +1,65 @@
+package vn.bankmoneyspeaker
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import vn.bankmoneyspeaker.core.TransactionSource
+import vn.bankmoneyspeaker.data.AppSettings
+import vn.bankmoneyspeaker.domain.BankFilter
+import vn.bankmoneyspeaker.parser.BankCatalog
+import vn.bankmoneyspeaker.parser.BankParserRegistry
+
+/** Chỉ xử lý thông báo / SMS của ngân hàng được người dùng chọn. */
+class BankFilterTest {
+
+    private val settings = AppSettings(selectedBankIds = setOf("mbbank"), smsSourceEnabled = true)
+
+    @Test
+    fun `non bank app notification is ignored`() {
+        assertNull(BankFilter.findBankParser(settings, TransactionSource.NOTIFICATION, "com.facebook.orca"))
+        assertNull(BankFilter.findBankParser(settings, TransactionSource.NOTIFICATION, "com.zing.zalo"))
+    }
+
+    @Test
+    fun `bank that is not selected is ignored`() {
+        assertNull(BankFilter.findBankParser(settings, TransactionSource.NOTIFICATION, "com.VCB"))
+    }
+
+    @Test
+    fun `selected bank is processed`() {
+        val p = BankFilter.findBankParser(settings, TransactionSource.NOTIFICATION, "com.mbmobile")
+        assertNotNull(p)
+        assertEquals("mbbank", p!!.bank.id)
+    }
+
+    @Test
+    fun `notification source disabled ignores everything`() {
+        val off = settings.copy(notificationSourceEnabled = false)
+        assertNull(BankFilter.findBankParser(off, TransactionSource.NOTIFICATION, "com.mbmobile"))
+    }
+
+    @Test
+    fun `sms sender filter`() {
+        assertNotNull(BankFilter.findBankParser(settings, TransactionSource.SMS, "MBBank"))
+        assertNotNull(BankFilter.findBankParser(settings, TransactionSource.SMS, " mb bank "))
+        assertNull(BankFilter.findBankParser(settings, TransactionSource.SMS, "+84901234567"))
+        assertNull(BankFilter.findBankParser(settings.copy(smsSourceEnabled = false), TransactionSource.SMS, "MBBANK"))
+    }
+
+    @Test
+    fun `no bank selected means nothing is processed`() {
+        val none = AppSettings()
+        BankCatalog.defaults.flatMap { it.packageNames }.forEach { pkg ->
+            assertNull(BankFilter.findBankParser(none, TransactionSource.NOTIFICATION, pkg))
+        }
+    }
+
+    @Test
+    fun `registry lookup`() {
+        val reg = BankParserRegistry(BankCatalog.defaults)
+        assertEquals("vietcombank", reg.forPackage("com.VCB")?.bank?.id)
+        assertNull(reg.forPackage("com.example.game"))
+        assertEquals("acb", reg.forBankId("acb")?.bank?.id)
+    }
+}

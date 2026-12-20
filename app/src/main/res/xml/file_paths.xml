@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Chỉ chia sẻ thư mục cache/qr (ảnh QR tạm). -->
+    <cache-path name="qr" path="qr/" />
+</paths>

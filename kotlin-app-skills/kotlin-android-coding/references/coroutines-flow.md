@@ -1,0 +1,11 @@
+# Coroutines & Flow rules
+- `viewModelScope` in ViewModels, `lifecycleScope` + `repeatOnLifecycle(STARTED)` in Activities/Fragments, `WorkManager` for work that must survive the app.
+- Never `GlobalScope`. Never `runBlocking` in production code (tests OK).
+- Inject dispatchers; use `withContext(io)` inside the repository/data source, keep ViewModels main-safe by calling only suspend functions that are main-safe.
+- Rethrow `CancellationException` when catching `Exception`/`Throwable`.
+- `StateFlow` for state (always has value, conflated). `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)` to convert cold flows.
+- One-off events: `Channel(BUFFERED).receiveAsFlow()`; never put one-off events in `StateFlow`.
+- Combine/transform: `combine`, `flatMapLatest` (search with `debounce`), `distinctUntilChanged`, `catch` for upstream errors.
+- Parallel work: `coroutineScope { async {…}; async {…} }` — failure cancels siblings; use `supervisorScope` when independent.
+- Timeouts: `withTimeout`/`withTimeoutOrNull`. Retries with exponential backoff for idempotent calls only.
+- Shared mutable state: confine to one coroutine/`Mutex`/`MutableStateFlow.update {}`.

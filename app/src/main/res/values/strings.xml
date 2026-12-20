@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bank Money Speaker</string>
+    <string name="listener_service_label">Bank Money Speaker – đọc thông báo ngân hàng</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Trang chủ</string>
+    <string name="nav_history">Lịch sử</string>
+    <string name="nav_qr">Tạo QR</string>
+    <string name="nav_pos">Bán hàng</string>
+    <string name="nav_test">Kiểm thử</string>
+    <string name="nav_settings">Cài đặt</string>
+
+    <!-- Home -->
+    <string name="home_status_title">Trạng thái hoạt động</string>
+    <string name="home_speaker">Loa báo tiền</string>
+    <string name="home_speaker_on">Đang bật</string>
+    <string name="home_speaker_off">Đang tắt</string>
+    <string name="home_notification_permission">Quyền đọc thông báo</string>
+    <string name="home_listener_connected">Service đang kết nối</string>
+    <string name="home_sms_permission">Quyền nhận SMS</string>
+    <string name="home_sms_not_built">Không có trong bản build này</string>
+    <string name="home_tts">Giọng đọc tiếng Việt</string>
+    <string name="home_battery">Bỏ tối ưu hóa pin</string>
+    <string name="home_banks">Ngân hàng đang theo dõi</string>
+    <string name="home_no_bank">Chưa chọn ngân hàng nào. Vào Cài đặt để chọn.</string>
+    <string name="home_today_total">Tổng nhận hôm nay</string>
+    <string name="home_today_count">Số giao dịch hôm nay</string>
+    <string name="home_latest">Giao dịch gần nhất</string>
+    <string name="home_no_transaction">Chưa có giao dịch</string>
+    <string name="home_test_sound">Phát thử âm thanh</string>
+    <string name="home_grant_notification">Cấp quyền Notification</string>
+    <string name="home_open_app_settings">Mở cài đặt ứng dụng</string>
+    <string name="home_battery_settings">Cài đặt pin</string>
+    <string name="home_install_voice">Cài giọng tiếng Việt</string>
+    <string name="home_recheck">Kiểm tra lại</string>
+    <string name="home_restricted_help">Nếu công tắc Bank Money Speaker bị mờ / báo "Cài đặt bị hạn chế" (Android 13+ chặn app cài từ file APK): nhấn "Mở cài đặt ứng dụng" → menu ⋮ góc trên → "Cho phép cài đặt bị hạn chế" (Allow restricted settings), xác thực, rồi quay lại cấp quyền Notification. Xiaomi/HyperOS: thêm bật "Tự khởi động" và "Pin: Không hạn chế".</string>
+    <string name="home_tts_help">Máy chưa có / chưa chọn engine giọng nói. Cài "Dịch vụ lời nói của Google" (Speech Services by Google) từ CH Play, đặt làm engine ưu tiên trong Cài đặt giọng nói, tải dữ liệu Tiếng Việt, rồi nhấn "Kiểm tra lại".</string>
+    <string name="home_background_title">Hoạt động nền</string>
+    <string name="home_background_help">Ứng dụng hoạt động nền nhờ Notification Access do hệ thống quản lý. Nếu điện thoại có chế độ tiết kiệm pin mạnh (Xiaomi, OPPO, Vivo, Samsung…), hãy cho phép \"Không hạn chế pin\" và \"Tự khởi động\". Nếu ứng dụng bị Buộc dừng (Force stop), Android sẽ ngắt Notification Access cho tới khi bạn mở lại ứng dụng.</string>
+
+    <!-- Status -->
+    <string name="status_granted">Đã cấp</string>
+    <string name="status_not_granted">Chưa cấp</string>
+    <string name="status_yes">Có</string>
+    <string name="status_no">Không</string>
+    <string name="tts_ready">Sẵn sàng</string>
+    <string name="tts_initializing">Đang khởi tạo</string>
+    <string name="tts_not_initialized">Chưa khởi tạo</string>
+    <string name="tts_missing_data">Thiếu dữ liệu giọng tiếng Việt</string>
+    <string name="tts_not_supported">Engine không hỗ trợ tiếng Việt</string>
+    <string name="tts_error">Lỗi khởi tạo TTS</string>
+
+    <!-- History -->
+    <string name="history_all_dates">Tất cả ngày</string>
+    <string name="history_all_banks">Tất cả ngân hàng</string>
+    <string name="history_empty">Không có giao dịch</string>
+    <string name="history_source">Nguồn</string>
+    <string name="history_speech">Âm thanh</string>
+    <string name="history_duplicate">Trùng lặp</string>
+    <string name="history_clear_filter">Bỏ lọc</string>
+
+    <!-- Settings -->
+    <string name="settings_general">Chung</string>
+    <string name="settings_speaker">Bật loa báo tiền</string>
+    <string name="settings_notification_source">Nhận từ thông báo ứng dụng ngân hàng</string>
+    <string name="settings_sms_source">Nhận từ SMS Banking</string>
+    <string name="settings_sms_need_permission">Cần cấp quyền nhận SMS</string>
+    <string name="settings_sms_help">Chỉ đọc SMS mới từ brandname ngân hàng đã chọn (vd: Vietcombank), không đọc tin nhắn cá nhân và lịch sử SMS. Máy Xiaomi: vào Cài đặt ứng dụng → Quyền → bật thêm "SMS thông báo" nếu có, nếu không SMS brandname có thể không tới app. Brandname khác với mặc định thì sửa trong mục Ngân hàng.</string>
+    <string name="settings_banks">Ngân hàng</string>
+    <string name="settings_banks_hint">Package name / SMS sender mặc định CHƯA được xác minh. Hãy kiểm tra và sửa cho đúng với thiết bị của bạn (nhấn Sửa).</string>
+    <string name="settings_add_bank">Thêm ngân hàng</string>
+    <string name="settings_reset_banks">Khôi phục mặc định</string>
+    <string name="settings_voice">Giọng đọc</string>
+    <string name="settings_rate">Tốc độ đọc</string>
+    <string name="settings_volume">Âm lượng</string>
+    <string name="settings_read_description">Đọc nội dung chuyển khoản</string>
+    <string name="settings_read_bank">Đọc tên ngân hàng</string>
+    <string name="settings_announce_debit">Thông báo giao dịch chuyển tiền đi</string>
+    <string name="settings_speak_suspected">Đọc cả giao dịch nghi trùng</string>
+    <string name="settings_quiet">Giờ im lặng</string>
+    <string name="settings_quiet_enable">Bật giờ im lặng</string>
+    <string name="settings_quiet_hint">Trong khoảng giờ này giao dịch vẫn được lưu vào lịch sử nhưng không đọc.</string>
+    <string name="settings_quiet_from">Từ</string>
+    <string name="settings_quiet_to">Đến</string>
+    <string name="settings_quiet_same">Giờ bắt đầu trùng giờ kết thúc: giờ im lặng không có tác dụng.</string>
+    <string name="settings_quiet_overnight">Khoảng giờ qua nửa đêm (sang ngày hôm sau).</string>
+    <string name="settings_credit_template">Mẫu câu nhận tiền</string>
+    <string name="settings_debit_template">Mẫu câu chuyển tiền đi</string>
+    <string name="settings_template_hint">Biến: {amount}, {bank}, {description}</string>
+    <string name="settings_dup_window">Khoảng thời gian kiểm tra trùng (phút)</string>
+    <string name="settings_data">Dữ liệu</string>
+    <string name="settings_clear_history">Xóa toàn bộ lịch sử giao dịch</string>
+    <string name="settings_clear_confirm">Xóa toàn bộ lịch sử giao dịch? Thao tác không thể hoàn tác.</string>
+    <string name="settings_tts_settings">Cài đặt giọng nói hệ thống</string>
+
+    <!-- Bank edit -->
+    <string name="bank_edit_title">Cấu hình ngân hàng</string>
+    <string name="bank_name">Tên hiển thị</string>
+    <string name="bank_spoken_name">Tên đọc</string>
+    <string name="bank_packages">Package name (cách nhau bằng dấu phẩy)</string>
+    <string name="bank_senders">SMS sender (cách nhau bằng dấu phẩy)</string>
+    <string name="bank_credit_keywords">Từ khóa nhận tiền bổ sung (không dấu)</string>
+    <string name="bank_debit_keywords">Từ khóa trừ tiền bổ sung (không dấu)</string>
+    <string name="bank_regex">Regex số tiền (group 1, áp dụng trên chữ không dấu)</string>
+    <string name="bank_verified">Tôi đã xác minh cấu hình này</string>
+    <string name="bank_unverified">Chưa xác minh</string>
+    <string name="bank_delete">Xóa ngân hàng</string>
+
+    <!-- Test -->
+    <string name="test_title">Kiểm thử phân tích giao dịch</string>
+    <string name="test_hint">Chế độ kiểm thử KHÔNG lưu vào lịch sử giao dịch thật.</string>
+    <string name="test_input_title">Tiêu đề thông báo (tùy chọn)</string>
+    <string name="test_input_text">Nội dung thông báo / SMS</string>
+    <string name="test_run">Test</string>
+    <string name="test_bank">Ngân hàng</string>
+    <string name="test_source">Nguồn</string>
+    <string name="test_result">Kết quả</string>
+    <string name="test_samples">Mẫu</string>
+
+    <!-- Common -->
+    <string name="action_save">Lưu</string>
+    <string name="action_cancel">Hủy</string>
+    <string name="action_delete">Xóa</string>
+    <string name="action_edit">Sửa</string>
+    <string name="action_ok">OK</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nền cửa sổ tối khi hệ thống ở chế độ tối (tránh nháy trắng lúc mở app). -->
+<resources>
+    <style name="Theme.BankMoneySpeaker" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
