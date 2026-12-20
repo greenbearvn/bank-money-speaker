@@ -10,7 +10,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import vn.bankmoneyspeaker.audio.AudioOutputMonitor
+import kotlinx.coroutines.launch
 import vn.bankmoneyspeaker.data.AppSettings
+import vn.bankmoneyspeaker.data.CashFlowRepository
+import vn.bankmoneyspeaker.parser.InstalledBankDetector
 import vn.bankmoneyspeaker.data.SettingsRepository
 import vn.bankmoneyspeaker.data.TransactionRepository
 import vn.bankmoneyspeaker.data.PosRepository
@@ -27,23 +31,40 @@ class AppContainer(context: Context) {
     val settingsRepository = SettingsRepository(context)
     val transactionRepository = TransactionRepository(database)
     val tts = TextToSpeechManager(context)
+    /** Thiết bị đang phát (loa máy / loa Bluetooth / tai nghe). */
+    val audioOutput = AudioOutputMonitor(context)
+    private val bankDetector = InstalledBankDetector(context)
+
+    /** Dò lại app ngân hàng đã cài (khi mở app / quay lại màn hình) và lưu nếu có thay đổi. */
+    fun refreshInstalledBanks() {
+        appScope.launch {
+            val s = settingsRepository.current()
+            settingsRepository.setInstalledBanks(bankDetector.detect(s.banks))
+        }
+    }
     val qrRepository = QrRepository(context, database)
     val posRepository = PosRepository(database)
+    val cashFlowRepository = CashFlowRepository(database, posRepository)
 
     /** Bản cache cấu hình để service lọc package nhanh mà không phải đọc DataStore mỗi thông báo. */
     val settingsSnapshot: StateFlow<AppSettings?> = settingsRepository.settings
         .stateIn(appScope, SharingStarted.Eagerly, null)
 
-    val processor = TransactionProcessor(settingsRepository, transactionRepository, tts, appScope, posRepository)
+    val processor = TransactionProcessor(settingsRepository, transactionRepository, tts, appScope, posRepository, cashFlowRepository)
 
     init {
         // Đồng bộ tốc độ / âm lượng đọc với cấu hình.
         settingsRepository.settings.onEach {
             tts.setSpeechRate(it.speechRate)
+            tts.setPitch(it.ttsPitch)
+            tts.setVoice(it.ttsVoice)
             tts.setVolume(it.volume)
             tts.setChimeEnabled(it.chimeEnabled)
             tts.setBoostVolume(it.boostVolume)
+            tts.setBluetoothWake(it.bluetoothWake)
         }.launchIn(appScope)
+        audioOutput.output.onEach { tts.setBluetoothOutput(it.isBluetooth) }.launchIn(appScope)
+        refreshInstalledBanks()
     }
 }
 

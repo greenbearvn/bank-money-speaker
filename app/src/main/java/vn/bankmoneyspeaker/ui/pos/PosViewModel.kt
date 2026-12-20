@@ -39,6 +39,7 @@ class PosViewModel(application: Application) : AndroidViewModel(application) {
     val exceptions: StateFlow<List<PosTransactionEntity>> = repo.exceptions.state(emptyList())
     val allTransactions: StateFlow<List<PosTransactionEntity>> = repo.allTransactions.state(emptyList())
     val audit: StateFlow<List<PosAuditEntity>> = repo.auditLog.state(emptyList())
+    val unclassifiedCashFlow: StateFlow<Int> = c.cashFlowRepository.unclassifiedCount.state(0)
     val settings: StateFlow<AppSettings?> = c.settingsSnapshot
 
     /** Ngân hàng loa đã hỗ trợ đối soát (có parser thông báo / SMS). */

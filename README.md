@@ -262,3 +262,12 @@ Menu **Bán hàng**. Thiết kế chi tiết, máy trạng thái, quy tắc đ�
    **Đã chuyển khoản** (đã thấy tiền trong app ngân hàng) hoặc **Xoá đơn (QR thừa)** ngay trên màn hình phiên.
 
 Mọi dữ liệu nằm trên máy (Room), không cần Internet. Test: `PosReconcilerTest`.
+
+## Phụ lục: Thu chi, nhà cung cấp, đơn nhập hàng
+
+Menu **Bán hàng › Thu chi** (chỉ chủ cửa hàng). Thiết kế và quy tắc: [docs/CASHFLOW_DESIGN.md](docs/CASHFLOW_DESIGN.md).
+
+1. Đăng nhập Bán hàng bằng PIN chủ cửa hàng, bấm thẻ **Thu chi**.
+2. **Nhà cung cấp**: thêm đầu mối kèm STK và tên chủ tài khoản nhận tiền, hạn mức công nợ.
+3. **Đơn nhập hàng**: tạo đơn (mã tự sinh `PNH000001`), ghi mã vào nội dung chuyển khoản để app tự trừ nợ, hoặc thêm thanh toán tay (từ giao dịch / tiền mặt).
+4. Giao dịch tiền ra chưa nhận diện được nằm ở bộ lọc **Chưa phân loại**: bấm để chọn loại, có thể bật "Ghi nhớ cho lần sau".

@@ -89,6 +89,7 @@ fun HomeScreen(vm: HomeViewModel = viewModel()) {
                     else -> false
                 }
             )
+            StatusRow("Đang phát qua", state.output.label, if (state.output.isBluetooth) true else null)
             StatusRow(
                 stringResource(R.string.home_battery),
                 stringResource(if (state.permissions.ignoringBatteryOptimization) R.string.status_yes else R.string.status_no),

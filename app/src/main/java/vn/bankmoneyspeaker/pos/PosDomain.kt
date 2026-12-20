@@ -126,7 +126,36 @@ sealed interface OrderRef {
 object SpeakerBankBins {
     val BIN_TO_BANK_ID = mapOf(
         "970436" to "vietcombank", "970422" to "mbbank", "970407" to "techcombank", "970418" to "bidv",
-        "970415" to "vietinbank", "970416" to "acb", "970423" to "tpbank", "970432" to "vpbank"
+        "970415" to "vietinbank", "970416" to "acb", "970423" to "tpbank", "970432" to "vpbank",
+        "970437" to "hdbank", "970426" to "msb", "971025" to "momo",
+        "970405" to "agribank",
+        "970403" to "sacombank",
+        "970441" to "vib",
+        "970443" to "shb",
+        "970440" to "seabank",
+        "970448" to "ocb",
+        "970449" to "lpbank",
+        "970431" to "eximbank",
+        "970429" to "scb",
+        "970428" to "namabank",
+        "970409" to "bacabank",
+        "970412" to "pvcombank",
+        "970427" to "vietabank",
+        "970425" to "abbank",
+        "970452" to "kienlongbank",
+        "970438" to "baovietbank",
+        "970433" to "vietbank",
+        "970430" to "pgbank",
+        "970400" to "saigonbank",
+        "970419" to "ncb",
+        "970414" to "mbv",
+        "970434" to "ivb",
+        "970446" to "coopbank",
+        "970424" to "shinhan",
+        "970457" to "woori",
+        "546034" to "cake",
+        "963388" to "timo",
+        "971101" to "zalopay"
     )
     fun bankIdOf(bin: String): String? = BIN_TO_BANK_ID[bin]
 }

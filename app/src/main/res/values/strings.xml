@@ -23,7 +23,7 @@
     <string name="home_tts">Giọng đọc tiếng Việt</string>
     <string name="home_battery">Bỏ tối ưu hóa pin</string>
     <string name="home_banks">Ngân hàng đang theo dõi</string>
-    <string name="home_no_bank">Chưa chọn ngân hàng nào. Vào Cài đặt để chọn.</string>
+    <string name="home_no_bank">Chưa thấy app ngân hàng nào được hỗ trợ trên máy. Hãy cài app ngân hàng của bạn rồi mở lại ứng dụng.</string>
     <string name="home_today_total">Tổng nhận hôm nay</string>
     <string name="home_today_count">Số giao dịch hôm nay</string>
     <string name="home_latest">Giao dịch gần nhất</string>
@@ -68,7 +68,7 @@
     <string name="settings_sms_need_permission">Cần cấp quyền nhận SMS</string>
     <string name="settings_sms_help">Chỉ đọc SMS mới từ brandname ngân hàng đã chọn (vd: Vietcombank), không đọc tin nhắn cá nhân và lịch sử SMS. Máy Xiaomi: vào Cài đặt ứng dụng → Quyền → bật thêm "SMS thông báo" nếu có, nếu không SMS brandname có thể không tới app. Brandname khác với mặc định thì sửa trong mục Ngân hàng.</string>
     <string name="settings_banks">Ngân hàng</string>
-    <string name="settings_banks_hint">Package name / SMS sender mặc định CHƯA được xác minh. Hãy kiểm tra và sửa cho đúng với thiết bị của bạn (nhấn Sửa).</string>
+    <string name="settings_banks_hint">Ứng dụng tự nhận các app ngân hàng đã cài trên máy, không cần cấu hình. Cài thêm app ngân hàng thì tự được theo dõi.</string>
     <string name="settings_add_bank">Thêm ngân hàng</string>
     <string name="settings_reset_banks">Khôi phục mặc định</string>
     <string name="settings_voice">Giọng đọc</string>

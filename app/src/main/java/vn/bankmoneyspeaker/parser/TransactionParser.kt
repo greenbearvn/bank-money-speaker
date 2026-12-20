@@ -46,6 +46,11 @@ class TransactionParser(
         val descRange = findDescriptionRange(folded)
         val description = descRange?.let { cleanDescription(original.substring(it.first, it.last + 1)) }
 
+        // Tin khuyến mãi / hoàn tiền / tặng thưởng (ví điện tử gửi nhiều): không phải khách chuyển tiền.
+        // Chỉ xét phần ngoài nội dung chuyển khoản, để "ND: hoan tien don hang" của khách vẫn được đọc.
+        val outsideDescription = descRange?.let { folded.removeRange(it) } ?: folded
+        if (PROMO_REGEX.containsMatchIn(outsideDescription)) return ParseResult.notTransaction("Tin khuyến mãi / hoàn tiền / tặng thưởng")
+
         val candidates = mutableListOf<Candidate>()
         val balances = mutableListOf<Long>()
 
@@ -352,6 +357,12 @@ class TransactionParser(
         )
         private val TIME_THEN_DATE = Regex(
             "(?<!\\d)(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(?:,|ngay)?\\s*(\\d{1,2})[/\\-.](\\d{1,2})[/\\-.](\\d{4}|\\d{2})"
+        )
+
+        /** Cụm từ của tin khuyến mãi, hoàn tiền, tặng thưởng (đã bỏ dấu, chữ thường). */
+        private val PROMO_REGEX = Regex(
+            "(?<![a-z])(voucher|khuyen mai|uu dai|hoan tien|cashback|duoc tang|qua tang|tang ban|ma giam gia|giam ngay|" +
+                "nhan ngay|diem thuong|hoan tra phi|tich diem|coupon|promo)(?![a-z])"
         )
 
         val DEFAULT_CREDIT_PHRASES = listOf(

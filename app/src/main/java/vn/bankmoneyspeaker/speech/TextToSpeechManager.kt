@@ -40,6 +40,10 @@ class TextToSpeechManager(context: Context) {
     private val _status = MutableStateFlow(Status.NOT_INITIALIZED)
     val status: StateFlow<Status> = _status.asStateFlow()
 
+    private val _voices = MutableStateFlow<List<VoiceOption>>(emptyList())
+    /** Giọng tiếng Việt chạy trên máy (không cần mạng) của engine đang dùng; rỗng khi TTS chưa sẵn sàng. */
+    val voices: StateFlow<List<VoiceOption>> = _voices.asStateFlow()
+
     // Chỉ truy cập trên main thread.
     private var tts: TextToSpeech? = null
     private val pending = ArrayDeque<Request>()
@@ -49,9 +53,16 @@ class TextToSpeechManager(context: Context) {
     private val callbacks = ConcurrentHashMap<String, (Boolean) -> Unit>()
 
     @Volatile private var speechRate = 1.0f
+    @Volatile private var pitch = VoiceCatalog.DEFAULT_PITCH
+    /** Tên giọng đã chọn (android.speech.tts.Voice.name), null = giọng mặc định của engine. */
+    @Volatile private var voiceName: String? = null
     @Volatile private var volume = 1.0f
     /** Phát tiếng "ting ting" trước mỗi câu đọc. */
     @Volatile private var chimeEnabled = true
+    /** Đang phát qua loa Bluetooth (AudioOutputMonitor cập nhật). */
+    @Volatile private var bluetoothOutput = false
+    /** Phát một đoạn im lặng trước lượt đọc khi ra loa Bluetooth, để loa thức dậy, không mất tiếng đầu. */
+    @Volatile private var bluetoothWake = true
     /** Tạm đẩy âm lượng media lên tối đa khi báo, trả lại như cũ sau khi đọc xong. */
     @Volatile private var boostVolume = true
     private var savedMusicVolume: Int? = null
@@ -84,7 +95,25 @@ class TextToSpeechManager(context: Context) {
         mainHandler.post { tts?.setSpeechRate(speechRate) }
     }
 
+    /** Cao độ giọng: thấp hơn 1 nghe trầm hơn, cao hơn 1 nghe thanh hơn. */
+    fun setPitch(p: Float) {
+        val v = VoiceCatalog.clampPitch(p)
+        if (v == pitch) return
+        pitch = v
+        mainHandler.post { tts?.setPitch(pitch) }
+    }
+
+    /** Chọn giọng đọc; null hoặc giọng không còn trên máy = giọng mặc định. */
+    fun setVoice(name: String?) {
+        val v = name?.takeIf { it.isNotBlank() }
+        if (v == voiceName) return
+        voiceName = v
+        mainHandler.post { if (_status.value == Status.READY) applyVoice() }
+    }
+
     fun setChimeEnabled(v: Boolean) { chimeEnabled = v }
+    fun setBluetoothOutput(v: Boolean) { bluetoothOutput = v }
+    fun setBluetoothWake(v: Boolean) { bluetoothWake = v }
     fun setBoostVolume(v: Boolean) { boostVolume = v }
 
     fun setVolume(v: Float) {
@@ -175,6 +204,7 @@ class TextToSpeechManager(context: Context) {
         }
         engine.setAudioAttributes(AUDIO_ATTRIBUTES)
         engine.setSpeechRate(speechRate)
+        engine.setPitch(pitch)
         engine.setOnUtteranceProgressListener(progressListener)
         registerChime(engine)
         if (applyVietnamese()) {
@@ -195,7 +225,37 @@ class TextToSpeechManager(context: Context) {
             TextToSpeech.LANG_NOT_SUPPORTED -> Status.LANGUAGE_NOT_SUPPORTED
             else -> Status.READY
         }
+        if (_status.value == Status.READY) {
+            refreshVoices(engine)
+            applyVoice()
+        }
         return _status.value == Status.READY
+    }
+
+    private fun refreshVoices(engine: TextToSpeech) {
+        val all = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
+        _voices.value = VoiceCatalog.options(all.map {
+            VoiceInfo(
+                name = it.name,
+                language = it.locale.language,
+                networkRequired = it.isNetworkConnectionRequired,
+                notInstalled = it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
+            )
+        })
+    }
+
+    /** Áp giọng đã chọn; giọng không có / chưa tải thì giữ giọng tiếng Việt mặc định (setLanguage). */
+    private fun applyVoice() {
+        val engine = tts ?: return
+        val wanted = VoiceCatalog.resolve(voiceName, _voices.value)
+            ?.takeIf { name -> _voices.value.none { it.name == name && it.needsDownload } }
+        val voice = wanted?.let { name -> runCatching { engine.voices?.firstOrNull { it.name == name } }.getOrNull() }
+        if (voice != null) {
+            if (runCatching { engine.voice?.name }.getOrNull() == voice.name) return
+            if (runCatching { engine.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS) return
+            AppLog.w("TTS: không chọn được giọng ${voice.name}, dùng giọng mặc định")
+        }
+        runCatching { engine.setLanguage(VIETNAMESE) }
     }
 
     private fun doSpeak(req: Request) {
@@ -207,6 +267,10 @@ class TextToSpeechManager(context: Context) {
         if (speaking == 0) {
             boostIfEnabled()
             audioManager.requestAudioFocus(focusRequest)
+            // Loa Bluetooth hay "ngủ" khi rảnh và nuốt mất nửa giây đầu: phát im lặng trước, cùng hàng đợi.
+            if (bluetoothOutput && bluetoothWake) {
+                engine.playSilentUtterance(BLUETOOTH_WAKE_MS, TextToSpeech.QUEUE_ADD, req.utteranceId + WAKE_SUFFIX)
+            }
         }
         // "Ting ting" cùng hàng đợi với câu đọc -> luôn phát ngay trước câu, không chồng tiếng.
         // Không đếm earcon vào [speaking]: một số engine không báo onDone cho earcon. Chuông nằm trước câu đọc
@@ -224,7 +288,7 @@ class TextToSpeechManager(context: Context) {
     }
 
     private fun finishUtterance(id: String?, success: Boolean) {
-        if (id?.endsWith(CHIME_SUFFIX) == true) return // sự kiện của chuông: bỏ qua
+        if (id?.endsWith(CHIME_SUFFIX) == true || id?.endsWith(WAKE_SUFFIX) == true) return // chuông / im lặng: bỏ qua
         mainHandler.post {
             speaking = (speaking - 1).coerceAtLeast(0)
             if (speaking == 0) {
@@ -290,6 +354,7 @@ class TextToSpeechManager(context: Context) {
             runCatching { it.shutdown() }
         }
         tts = null
+        _voices.value = emptyList()
         if (_status.value == Status.READY || _status.value == Status.INITIALIZING) {
             _status.value = Status.NOT_INITIALIZED
         }
@@ -308,6 +373,8 @@ class TextToSpeechManager(context: Context) {
         const val GOOGLE_TTS = "com.google.android.tts"
         private const val EARCON = "[ting]"
         private const val CHIME_SUFFIX = "#chime"
+        private const val WAKE_SUFFIX = "#wake"
+        const val BLUETOOTH_WAKE_MS = 700L
         private const val IDLE_RELEASE_MS = 2 * 60 * 1000L
 
         private val AUDIO_ATTRIBUTES: AudioAttributes by lazy {

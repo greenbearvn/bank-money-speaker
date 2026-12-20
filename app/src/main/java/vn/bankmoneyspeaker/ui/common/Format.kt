@@ -32,6 +32,7 @@ object Format {
     }
 
     fun dateTime(millis: Long): String = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", vi).format(Date(millis))
+    fun time(millis: Long): String = SimpleDateFormat("HH:mm:ss", vi).format(Date(millis))
     fun date(millis: Long): String = SimpleDateFormat("dd/MM/yyyy", vi).format(Date(millis))
 
     fun type(t: TransactionType) = when (t) {

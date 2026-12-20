@@ -63,7 +63,7 @@ class BankNotificationListenerService : NotificationListenerService() {
         val cached = container.settingsSnapshot.value
         if (cached != null) {
             if (!cached.notificationSourceEnabled) return
-            val monitored = cached.selectedBanks.any { b ->
+            val monitored = cached.monitoredBanks.any { b ->
                 b.packageNames.any { it.equals(sbn.packageName, ignoreCase = true) }
             }
             if (!monitored) return

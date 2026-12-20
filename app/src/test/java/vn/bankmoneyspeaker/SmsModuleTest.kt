@@ -25,7 +25,7 @@ import vn.bankmoneyspeaker.sms.SmsPart
 class SmsModuleTest {
 
     private val parser = TransactionParser()
-    private val vcbOn = AppSettings(smsSourceEnabled = true, selectedBankIds = setOf("vietcombank"), banks = BankCatalog.defaults)
+    private val vcbOn = AppSettings(bankAuto = false, smsSourceEnabled = true, selectedBankIds = setOf("vietcombank"), banks = BankCatalog.defaults)
 
     // ---------------------------------------------------------------- Lọc sender / ghép SMS
 

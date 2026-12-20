@@ -11,9 +11,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         TransactionEntity::class, QrHistoryEntity::class,
         PosUserEntity::class, PosBankAccountEntity::class, PosSessionEntity::class, PosOrderEntity::class,
-        PosOrderQrEntity::class, PosTransactionEntity::class, PosAuditEntity::class
+        PosOrderQrEntity::class, PosTransactionEntity::class, PosAuditEntity::class,
+        SupplierEntity::class, SupplierAccountEntity::class, CashClassificationEntity::class, CashRuleEntity::class,
+        PurchaseOrderEntity::class, PurchasePaymentEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -21,6 +23,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun qrHistoryDao(): QrHistoryDao
     abstract fun posDao(): PosDao
+    abstract fun cashFlowDao(): CashFlowDao
 
     companion object {
         private const val NAME = "bank_money_speaker.db"
@@ -93,9 +96,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v4 -> v5: thu chi, nhà cung cấp, đơn nhập hàng (docs/CASHFLOW_DESIGN.md). SQL lấy đúng từ schemas/5.json. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                CASHFLOW_SQL.forEach(db::execSQL)
+            }
+        }
+
+        val CASHFLOW_SQL: List<String> = listOf(
+            "CREATE TABLE IF NOT EXISTS `suppliers` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `phone` TEXT, `goodsGroup` TEXT, `debtLimit` INTEGER, `note` TEXT, `active` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS `supplier_accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `supplierId` INTEGER NOT NULL, `bankName` TEXT NOT NULL, `accountNumber` TEXT NOT NULL, `accountName` TEXT, FOREIGN KEY(`supplierId`) REFERENCES `suppliers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            "CREATE INDEX IF NOT EXISTS `index_supplier_accounts_supplierId` ON `supplier_accounts` (`supplierId`)",
+            "CREATE INDEX IF NOT EXISTS `index_supplier_accounts_accountNumber` ON `supplier_accounts` (`accountNumber`)",
+            "CREATE TABLE IF NOT EXISTS `cash_classifications` (`transactionId` INTEGER NOT NULL, `category` TEXT NOT NULL, `supplierId` INTEGER, `method` TEXT NOT NULL, `detail` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`transactionId`), FOREIGN KEY(`transactionId`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`supplierId`) REFERENCES `suppliers`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            "CREATE INDEX IF NOT EXISTS `index_cash_classifications_supplierId` ON `cash_classifications` (`supplierId`)",
+            "CREATE INDEX IF NOT EXISTS `index_cash_classifications_category` ON `cash_classifications` (`category`)",
+            "CREATE TABLE IF NOT EXISTS `cash_rules` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `keyword` TEXT NOT NULL, `category` TEXT NOT NULL, `supplierId` INTEGER, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`supplierId`) REFERENCES `suppliers`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_cash_rules_keyword` ON `cash_rules` (`keyword`)",
+            "CREATE INDEX IF NOT EXISTS `index_cash_rules_supplierId` ON `cash_rules` (`supplierId`)",
+            "CREATE TABLE IF NOT EXISTS `purchase_orders` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `code` TEXT NOT NULL, `supplierId` INTEGER NOT NULL, `total` INTEGER NOT NULL, `note` TEXT, `orderDate` INTEGER NOT NULL, `cancelled` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`supplierId`) REFERENCES `suppliers`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_purchase_orders_code` ON `purchase_orders` (`code`)",
+            "CREATE INDEX IF NOT EXISTS `index_purchase_orders_supplierId` ON `purchase_orders` (`supplierId`)",
+            "CREATE TABLE IF NOT EXISTS `purchase_payments` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `purchaseOrderId` INTEGER NOT NULL, `transactionId` INTEGER, `amount` INTEGER NOT NULL, `paidAt` INTEGER NOT NULL, `note` TEXT, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`purchaseOrderId`) REFERENCES `purchase_orders`(`id`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`transactionId`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            "CREATE INDEX IF NOT EXISTS `index_purchase_payments_purchaseOrderId` ON `purchase_payments` (`purchaseOrderId`)",
+            "CREATE INDEX IF NOT EXISTS `index_purchase_payments_transactionId` ON `purchase_payments` (`transactionId`)"
+        )
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

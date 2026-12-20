@@ -30,6 +30,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import vn.bankmoneyspeaker.ui.common.StatusRow
+import androidx.compose.runtime.LaunchedEffect
+import vn.bankmoneyspeaker.speech.VoiceCatalog
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -162,29 +167,57 @@ private fun SettingsContent(s: AppSettings, vm: SettingsViewModel) {
 
         // ---------- Ngân hàng
         SectionCard(stringResource(R.string.settings_banks)) {
+            LaunchedEffect(Unit) { vm.refreshInstalledBanks() }
             Text(stringResource(R.string.settings_banks_hint), style = MaterialTheme.typography.bodySmall)
-            s.banks.forEach { bank ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Checkbox(checked = bank.id in s.selectedBankIds, onCheckedChange = { vm.setBankSelected(bank.id, it) })
-                    Column(Modifier.weight(1f)) {
-                        Text(bank.displayName)
-                        Text(
-                            (bank.packageNames.joinToString().ifEmpty { "—" }) +
-                                if (!bank.verified) " · " + stringResource(R.string.bank_unverified) else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (s.banksEditable) {
+                SwitchRow(
+                    label = "Tự nhận app ngân hàng đã cài",
+                    checked = s.bankAuto,
+                    supporting = "Chỉ hiện ở bản nhà phát triển. Tắt để chọn tay và sửa cấu hình bên dưới."
+                ) { vm.setBankAuto(it) }
+            }
+            if (s.bankAuto) {
+                val (installed, others) = s.banks.partition { it.id in s.installedBankIds }
+                installed.forEach { bank -> StatusRow(bank.displayName, "Đang theo dõi", true) }
+                var showOthers by remember { mutableStateOf(false) }
+                TextButton(onClick = { showOthers = !showOthers }) {
+                    Text((if (showOthers) "Ẩn" else "Xem") + " ${others.size} ngân hàng / ví khác được hỗ trợ")
+                }
+                if (showOthers) Text(
+                    others.joinToString(" · ") { it.displayName } + "\nCài app của ngân hàng nào thì ngân hàng đó tự được theo dõi.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (s.installedBankIds.isEmpty()) Text(
+                    "Chưa thấy app ngân hàng nào trong danh sách trên. Ngân hàng của bạn chưa có? Liên hệ nhà phát triển để được bổ sung.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                s.banks.forEach { bank ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(checked = bank.id in s.selectedBankIds, onCheckedChange = { vm.setBankSelected(bank.id, it) })
+                        Column(Modifier.weight(1f)) {
+                            Text(bank.displayName)
+                            Text(
+                                (bank.packageNames.joinToString().ifEmpty { "—" }) +
+                                    if (!bank.verified) " · " + stringResource(R.string.bank_unverified) else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(onClick = { editingBank = bank }) { Text(stringResource(R.string.action_edit)) }
                     }
-                    TextButton(onClick = { editingBank = bank }) { Text(stringResource(R.string.action_edit)) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        editingBank = BankConfig(id = "custom_" + System.currentTimeMillis(), displayName = "", custom = true)
+                    }) { Text(stringResource(R.string.settings_add_bank)) }
+                    TextButton(onClick = vm::resetBanks) { Text(stringResource(R.string.settings_reset_banks)) }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
-                    editingBank = BankConfig(id = "custom_" + System.currentTimeMillis(), displayName = "", custom = true)
-                }) { Text(stringResource(R.string.settings_add_bank)) }
-                TextButton(onClick = vm::resetBanks) { Text(stringResource(R.string.settings_reset_banks)) }
-            }
         }
+
+        // ---------- Loa Bluetooth
+        BluetoothSection(vm, s.bluetoothWake)
 
         // ---------- Giọng đọc
         SectionCard(stringResource(R.string.settings_voice)) {
@@ -206,6 +239,8 @@ private fun SettingsContent(s: AppSettings, vm: SettingsViewModel) {
             Text("${stringResource(R.string.settings_volume)}: ${(volume * 100).toInt()}%")
             Slider(value = volume, onValueChange = { volume = it }, valueRange = 0f..1f,
                 onValueChangeFinished = { vm.setVolume(volume) })
+
+            VoicePicker(vm, s.ttsVoice, s.ttsPitch)
 
             SwitchRow(stringResource(R.string.settings_read_description), s.readDescription, onChange = vm::setReadDescription)
             SwitchRow(stringResource(R.string.settings_read_bank), s.readBankName, onChange = vm::setReadBankName)
@@ -363,4 +398,88 @@ private fun QuietTimeDialog(initialMinute: Int, onDismiss: () -> Unit, onConfirm
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
         text = { TimePicker(state = state) }
     )
+}
+
+/**
+ * Chọn giọng đọc tiếng Việt có trên máy + cao độ. Engine không cho biết giọng nam hay nữ,
+ * nên mỗi giọng có nút Nghe thử để người dùng tự chọn.
+ */
+@Composable
+private fun VoicePicker(vm: SettingsViewModel, savedVoice: String, savedPitch: Float) {
+    val voices by vm.voices.collectAsState()
+    var pitch by remember(savedPitch) { mutableFloatStateOf(savedPitch) }
+    val selected = savedVoice.takeIf { v -> voices.any { it.name == v } }
+
+    Text("Giọng đọc", fontWeight = FontWeight.SemiBold)
+    if (voices.isEmpty()) {
+        Text(
+            "Chưa lấy được danh sách giọng (giọng đọc tiếng Việt chưa sẵn sàng). Kiểm tra ở Trang chủ.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        Text(
+            "Bấm vào một giọng để chọn và nghe thử, chọn giọng nam hay nữ tuỳ ý. Chỉ liệt kê giọng chạy trên máy, không cần mạng.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        VoiceRow("Mặc định của máy", null, selected == null) { vm.selectVoice(null, pitch) }
+        voices.forEach { v ->
+            VoiceRow(v.label, if (v.needsDownload) "Chưa tải dữ liệu giọng, bấm Tải" else null, selected == v.name) {
+                if (v.needsDownload) vm.openVoiceDownload() else vm.selectVoice(v.name, pitch)
+            }
+        }
+    }
+
+    Text("Cao độ: ${String.format(Locale.US, "%.1f", pitch)} (thấp = trầm, cao = thanh)")
+    Slider(
+        value = pitch, onValueChange = { pitch = it },
+        valueRange = VoiceCatalog.MIN_PITCH..VoiceCatalog.MAX_PITCH, steps = 14,
+        onValueChangeFinished = { vm.setPitch(pitch); vm.previewVoice(pitch) }
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { vm.previewVoice(pitch) }) { Text("Nghe thử") }
+        if (pitch != VoiceCatalog.DEFAULT_PITCH) TextButton(onClick = {
+            pitch = VoiceCatalog.DEFAULT_PITCH; vm.setPitch(pitch); vm.previewVoice(pitch)
+        }) { Text("Cao độ mặc định") }
+    }
+}
+
+@Composable
+private fun VoiceRow(label: String, supporting: String?, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(label)
+            supporting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+/** Loa Bluetooth: Android tự phát qua loa đã kết nối (luồng Media); ở đây chỉ hiện trạng thái, mở kết nối, thử loa. */
+@Composable
+private fun BluetoothSection(vm: SettingsViewModel, bluetoothWake: Boolean) {
+    val output by vm.audioOutput.collectAsState()
+    LaunchedEffect(Unit) { vm.refreshAudioOutput() }
+    SectionCard("Loa Bluetooth") {
+        StatusRow("Đang phát qua", output.label, if (output.isBluetooth) true else null)
+        Text(
+            if (output.isBluetooth) "Tiếng báo tiền đang phát qua loa Bluetooth. Tắt loa hoặc ngắt kết nối thì tự phát lại qua loa điện thoại."
+            else "Kết nối điện thoại với loa Bluetooth trong Cài đặt Bluetooth của máy, tiếng báo sẽ tự phát qua loa đó. Không cần cấp thêm quyền.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = vm::openBluetoothSettings) { Text(if (output.isBluetooth) "Đổi loa Bluetooth" else "Kết nối loa Bluetooth") }
+            OutlinedButton(onClick = { vm.previewVoice(vm.settings.value?.ttsPitch ?: VoiceCatalog.DEFAULT_PITCH) }) { Text("Thử loa") }
+        }
+        SwitchRow(
+            label = "Đánh thức loa trước khi đọc",
+            checked = bluetoothWake,
+            supporting = "Chỉ khi phát qua Bluetooth: phát 0,7 giây im lặng để loa bật lại, tránh mất chữ đầu \"Bạn vừa…\""
+        ) { vm.setBluetoothWake(it) }
+    }
 }

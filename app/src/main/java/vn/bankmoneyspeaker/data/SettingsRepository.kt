@@ -20,13 +20,24 @@ import vn.bankmoneyspeaker.parser.BankConfig
 import vn.bankmoneyspeaker.parser.BankParser
 import vn.bankmoneyspeaker.domain.QuietHours
 import vn.bankmoneyspeaker.speech.SpeechTextBuilder
+import vn.bankmoneyspeaker.speech.VoiceCatalog
 
 data class AppSettings(
     val speakerEnabled: Boolean = true,
     val notificationSourceEnabled: Boolean = true,
     val smsSourceEnabled: Boolean = false,
     val selectedBankIds: Set<String> = emptySet(),
+    /** true (mặc định): tự theo dõi mọi app ngân hàng trong danh mục có trên máy, không cần chọn tay. */
+    val bankAuto: Boolean = true,
+    /** App ngân hàng trong danh mục đang cài trên máy (InstalledBankDetector cập nhật). */
+    val installedBankIds: Set<String> = emptySet(),
+    /** Được sửa danh mục / chọn tay ngân hàng: chỉ bản debug của nhà phát triển. */
+    val banksEditable: Boolean = false,
     val speechRate: Float = 1.0f,
+    /** Giọng đọc (tên Voice của engine TTS); rỗng = giọng mặc định. */
+    val ttsVoice: String = "",
+    /** Cao độ giọng 0.5–2.0, 1.0 = bình thường. */
+    val ttsPitch: Float = 1.0f,
     val volume: Float = 1.0f,
     val readDescription: Boolean = false,
     val readBankName: Boolean = false,
@@ -47,6 +58,8 @@ data class AppSettings(
     val dynamicColor: Boolean = true,
     /** "Ting ting" trước khi đọc. */
     val chimeEnabled: Boolean = true,
+    /** Phát im lặng ngắn trước khi đọc khi ra loa Bluetooth (loa hay mất tiếng đầu khi vừa thức dậy). */
+    val bluetoothWake: Boolean = true,
     /** Tạm tăng âm lượng media lên tối đa khi báo, đọc xong trả lại. */
     val boostVolume: Boolean = true,
     /** Bán hàng: thời hạn QR (phút), 0 = không hết hạn (mặc định đã chốt). */
@@ -57,7 +70,15 @@ data class AppSettings(
     val posAutoNext: Boolean = true,
     val banks: List<BankConfig> = BankCatalog.defaults
 ) {
-    val selectedBanks: List<BankConfig> get() = banks.filter { it.id in selectedBankIds }
+    /** Ngân hàng đang theo dõi để hiển thị: tự nhận = app đã cài; chọn tay = danh sách đã tích. */
+    val selectedBanks: List<BankConfig> get() =
+        if (bankAuto) banks.filter { it.id in installedBankIds } else banks.filter { it.id in selectedBankIds }
+
+    /**
+     * Ngân hàng được lọc nhận thông báo / SMS. Tự nhận = cả danh mục: app nào gửi được thông báo thì chắc chắn đã cài,
+     * nên app ngân hàng vừa cài cũng được đọc ngay, không phải chờ mở lại app.
+     */
+    val monitoredBanks: List<BankConfig> get() = if (bankAuto) banks else selectedBanks
     val duplicateWindowMillis: Long get() = duplicateWindowMinutes.coerceIn(1, 60) * 60_000L
 
     val speechOptions: SpeechTextBuilder.Options
@@ -71,7 +92,11 @@ data class AppSettings(
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-class SettingsRepository(context: Context) {
+class SettingsRepository(
+    context: Context,
+    /** Bản phát hành: danh mục ngân hàng lấy cố định từ code, khách không sửa được. */
+    private val banksEditable: Boolean = vn.bankmoneyspeaker.BuildConfig.DEBUG
+) {
 
     private val dataStore = context.applicationContext.settingsDataStore
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -81,6 +106,8 @@ class SettingsRepository(context: Context) {
         val NOTIFICATION = booleanPreferencesKey("notification_enabled")
         val SMS = booleanPreferencesKey("sms_enabled")
         val SELECTED_BANKS = stringSetPreferencesKey("selected_banks")
+        val BANK_AUTO = booleanPreferencesKey("bank_auto")
+        val INSTALLED_BANKS = stringSetPreferencesKey("installed_banks")
         val RATE = floatPreferencesKey("speech_rate")
         val VOLUME = floatPreferencesKey("volume")
         val READ_DESC = booleanPreferencesKey("read_description")
@@ -99,6 +126,9 @@ class SettingsRepository(context: Context) {
         val DARK_END = intPreferencesKey("dark_end")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val CHIME = booleanPreferencesKey("chime_enabled")
+        val TTS_VOICE = stringPreferencesKey("tts_voice")
+        val BT_WAKE = booleanPreferencesKey("bluetooth_wake")
+        val TTS_PITCH = floatPreferencesKey("tts_pitch")
         val BOOST = booleanPreferencesKey("boost_volume")
         val POS_EXPIRY = intPreferencesKey("pos_qr_expiry_minutes")
         val POS_INCLUDE_AMOUNT = booleanPreferencesKey("pos_qr_include_amount")
@@ -111,20 +141,31 @@ class SettingsRepository(context: Context) {
 
     private fun Preferences.toSettings(): AppSettings {
         val d = AppSettings()
-        val banks = this[Keys.BANKS_JSON]?.let { raw ->
+        val banks = if (!banksEditable) BankCatalog.defaults else this[Keys.BANKS_JSON]?.let { raw ->
             runCatching { json.decodeFromString<List<BankConfig>>(raw) }.getOrNull()
         }?.map { stored ->
             // Cấu hình đã lưu từ bản cũ: bổ sung brandname/đầu số mặc định mới (vd: Vietcombank 6167).
             val def = BankCatalog.defaults.firstOrNull { it.id == stored.id }
             if (def == null || stored.custom) stored
-            else stored.copy(smsSenders = (stored.smsSenders + def.smsSenders).distinctBy { BankParser.normalizeSender(it) })
+            else stored.copy(
+                smsSenders = (stored.smsSenders + def.smsSenders).distinctBy { BankParser.normalizeSender(it) },
+                verified = stored.verified || (def.verified && stored.packageNames == def.packageNames)
+            )
+        }?.let { stored ->
+            // Ngân hàng mới nhà phát triển thêm vào danh mục luôn xuất hiện, kể cả khi đã lưu danh sách riêng.
+            stored + BankCatalog.defaults.filter { def -> stored.none { it.id == def.id } }
         } ?: d.banks
         return AppSettings(
             speakerEnabled = this[Keys.SPEAKER] ?: d.speakerEnabled,
             notificationSourceEnabled = this[Keys.NOTIFICATION] ?: d.notificationSourceEnabled,
             smsSourceEnabled = this[Keys.SMS] ?: d.smsSourceEnabled,
             selectedBankIds = this[Keys.SELECTED_BANKS] ?: d.selectedBankIds,
+            bankAuto = if (banksEditable) this[Keys.BANK_AUTO] ?: d.bankAuto else true,
+            installedBankIds = this[Keys.INSTALLED_BANKS] ?: d.installedBankIds,
+            banksEditable = banksEditable,
             speechRate = this[Keys.RATE] ?: d.speechRate,
+            ttsVoice = this[Keys.TTS_VOICE] ?: d.ttsVoice,
+            ttsPitch = this[Keys.TTS_PITCH] ?: d.ttsPitch,
             volume = this[Keys.VOLUME] ?: d.volume,
             readDescription = this[Keys.READ_DESC] ?: d.readDescription,
             readBankName = this[Keys.READ_BANK] ?: d.readBankName,
@@ -142,6 +183,7 @@ class SettingsRepository(context: Context) {
             dynamicColor = this[Keys.DYNAMIC_COLOR] ?: d.dynamicColor,
             chimeEnabled = this[Keys.CHIME] ?: d.chimeEnabled,
             boostVolume = this[Keys.BOOST] ?: d.boostVolume,
+            bluetoothWake = this[Keys.BT_WAKE] ?: d.bluetoothWake,
             posQrExpiryMinutes = this[Keys.POS_EXPIRY] ?: d.posQrExpiryMinutes,
             posQrIncludeAmount = this[Keys.POS_INCLUDE_AMOUNT] ?: d.posQrIncludeAmount,
             posAutoNext = this[Keys.POS_AUTO_NEXT] ?: d.posAutoNext,
@@ -174,7 +216,10 @@ class SettingsRepository(context: Context) {
     suspend fun setPosQrIncludeAmount(v: Boolean) = edit { it[Keys.POS_INCLUDE_AMOUNT] = v }
     suspend fun setPosAutoNext(v: Boolean) = edit { it[Keys.POS_AUTO_NEXT] = v }
     suspend fun setChimeEnabled(v: Boolean) = edit { it[Keys.CHIME] = v }
+    suspend fun setTtsVoice(name: String?) = edit { it[Keys.TTS_VOICE] = name.orEmpty() }
+    suspend fun setTtsPitch(v: Float) = edit { it[Keys.TTS_PITCH] = VoiceCatalog.clampPitch(v) }
     suspend fun setBoostVolume(v: Boolean) = edit { it[Keys.BOOST] = v }
+    suspend fun setBluetoothWake(v: Boolean) = edit { it[Keys.BT_WAKE] = v }
     suspend fun setThemeMode(v: String) = edit { it[Keys.THEME_MODE] = v }
     suspend fun setDarkStart(v: Int) = edit { it[Keys.DARK_START] = v.coerceIn(0, 1439) }
     suspend fun setDarkEnd(v: Int) = edit { it[Keys.DARK_END] = v.coerceIn(0, 1439) }
@@ -202,4 +247,9 @@ class SettingsRepository(context: Context) {
     }
 
     suspend fun resetBanksToDefault() = edit { it.remove(Keys.BANKS_JSON) }
+
+    suspend fun setBankAuto(v: Boolean) = edit { it[Keys.BANK_AUTO] = v }
+
+    /** Ghi lại app ngân hàng đang cài (chỉ ghi khi thay đổi). */
+    suspend fun setInstalledBanks(ids: Set<String>) = edit { if (it[Keys.INSTALLED_BANKS] != ids) it[Keys.INSTALLED_BANKS] = ids }
 }

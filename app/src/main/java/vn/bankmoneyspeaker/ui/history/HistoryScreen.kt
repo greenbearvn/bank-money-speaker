@@ -1,5 +1,7 @@
 package vn.bankmoneyspeaker.ui.history
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,7 @@ import vn.bankmoneyspeaker.ui.common.Format
 import vn.bankmoneyspeaker.ui.theme.CreditColor
 import vn.bankmoneyspeaker.ui.theme.DebitColor
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HistoryScreen(vm: HistoryViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -90,9 +92,12 @@ fun HistoryScreen(vm: HistoryViewModel = viewModel()) {
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(state.items, key = { it.id }) { tx ->
-                    val bankName = state.banks.firstOrNull { it.id == tx.bankId }?.displayName ?: tx.bankId
-                    TransactionItem(tx, bankName)
+                state.days.forEach { day ->
+                    stickyHeader(key = "day-${day.date}") { DayHeader(day) }
+                    items(day.items, key = { it.id }) { tx ->
+                        val bankName = state.banks.firstOrNull { it.id == tx.bankId }?.displayName ?: tx.bankId
+                        TransactionItem(tx, bankName)
+                    }
                 }
             }
         }
@@ -117,6 +122,27 @@ fun HistoryScreen(vm: HistoryViewModel = viewModel()) {
     }
 }
 
+/** Day title + money in / out of that day; stays pinned at the top while scrolling the day. */
+@Composable
+private fun DayHeader(day: DayGroup) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(day.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("${day.items.size} giao dịch", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            if (day.creditTotal > 0) Text(Format.signedMoney(day.creditTotal, TransactionType.CREDIT), color = CreditColor, fontWeight = FontWeight.SemiBold)
+            if (day.debitTotal > 0) Text(Format.signedMoney(day.debitTotal, TransactionType.DEBIT), color = DebitColor, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
 @Composable
 private fun TransactionItem(tx: TransactionEntity, bankName: String) {
     Card(Modifier.fillMaxWidth()) {
@@ -133,7 +159,7 @@ private fun TransactionItem(tx: TransactionEntity, bankName: String) {
                     }
                 )
             }
-            Text(Format.dateTime(tx.receivedAt), style = MaterialTheme.typography.bodySmall)
+            Text(Format.time(tx.receivedAt), style = MaterialTheme.typography.bodySmall)
             tx.description?.let { Text("ND: $it", style = MaterialTheme.typography.bodyMedium) }
             tx.accountMasked?.let { Text("TK: $it", style = MaterialTheme.typography.bodySmall) }
             tx.transactionId?.let { Text("Mã GD: $it", style = MaterialTheme.typography.bodySmall) }

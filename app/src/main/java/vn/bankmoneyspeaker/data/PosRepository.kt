@@ -68,6 +68,12 @@ class PosRepository(
     suspend fun activeUsers() = dao.activeUsers()
 
     private fun actor(): PosUserEntity = _currentUser.value ?: throw ActionError("Chưa đăng nhập")
+
+    /** Thu chi (docs/CASHFLOW_DESIGN.md) chỉ dành cho chủ cửa hàng. */
+    fun requireOwner(): PosUserEntity = actor().also { if (it.roleEnum != Role.OWNER) throw ActionError("Chỉ chủ cửa hàng được xem và sửa thu chi") }
+
+    /** Ghi nhật ký cho thao tác của module khác (thu chi). */
+    suspend fun recordAudit(action: String, detail: String?, txId: Long? = null) = audit(action, detail, txId = txId)
     private fun require(p: Permission): PosUserEntity = actor().also { Rbac.require(it.roleEnum, p) }
 
     private suspend fun audit(

@@ -17,6 +17,8 @@ import vn.bankmoneyspeaker.ui.common.DayRange
 
 data class HistoryUiState(
     val items: List<TransactionEntity> = emptyList(),
+    /** [items] gom theo ngày (giờ địa phương), ngày mới nhất trước. */
+    val days: List<DayGroup> = emptyList(),
     val banks: List<BankConfig> = emptyList(),
     /** Ngày lọc (đầu ngày, giờ địa phương) hoặc null = tất cả. */
     val dayStart: Long? = null,
@@ -40,7 +42,10 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     val state: StateFlow<HistoryUiState> = combine(
         items, container.settingsRepository.settings, dayFilter, bankFilter
     ) { list, settings, day, bank ->
-        HistoryUiState(items = list, banks = settings.banks, dayStart = day, bankId = bank)
+        HistoryUiState(
+            items = list, days = HistoryGrouping.byDay(list, java.time.ZoneId.systemDefault()),
+            banks = settings.banks, dayStart = day, bankId = bank
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HistoryUiState())
 
     /** [utcMillis] từ DatePicker (00:00 UTC của ngày được chọn). */

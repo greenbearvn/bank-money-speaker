@@ -53,7 +53,9 @@ class TransactionProcessor(
     private val tts: TextToSpeechManager,
     private val scope: CoroutineScope,
     /** Đối soát đơn hàng (docs/POS_DESIGN.md); null = không dùng. */
-    private val pos: PosRepository? = null
+    private val pos: PosRepository? = null,
+    /** Thu chi (docs/CASHFLOW_DESIGN.md); null = không dùng. */
+    private val cashFlow: vn.bankmoneyspeaker.data.CashFlowRepository? = null
 ) {
 
     suspend fun process(msg: IncomingMessage): ProcessOutcome {
@@ -131,6 +133,10 @@ class TransactionProcessor(
                 } else null
                 val shouldSpeak = entity.speech == SpeechStatus.PENDING
                 if (shouldSpeak) speakTransaction(entity, bank.spokenName, settings, paid?.let { PosSpeech.paidText(it.orderSeq, it.amount) })
+                // Phân loại thu chi sau khi đã đọc: lỗi ở đây không được ảnh hưởng loa.
+                if (cashFlow != null && entity.duplicate != DuplicateStatus.DUPLICATE && parse.status == ParseStatus.OK &&
+                    entity.type != TransactionType.UNKNOWN && entity.amount > 0
+                ) runCatching { cashFlow?.classifyNew(entity.id) }.onFailure { AppLog.e("Phân loại thu chi lỗi", it) }
                 ProcessOutcome.Saved(entity, parse, outcome.decision, shouldSpeak)
             }
         }

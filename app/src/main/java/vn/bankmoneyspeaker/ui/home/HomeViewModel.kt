@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vn.bankmoneyspeaker.BankMoneySpeakerApp
+import vn.bankmoneyspeaker.audio.AudioOutput
+import vn.bankmoneyspeaker.audio.OutputKind
 import vn.bankmoneyspeaker.core.TransactionType
 import vn.bankmoneyspeaker.data.AppSettings
 import vn.bankmoneyspeaker.data.db.DailySummary
@@ -37,7 +39,9 @@ data class HomeUiState(
     val smsBuiltIn: Boolean = SmsFeature.isBuiltIn,
     val todayTotal: Long = 0,
     val todayCount: Int = 0,
-    val latest: TransactionEntity? = null
+    val latest: TransactionEntity? = null,
+    /** Thiết bị đang phát tiếng báo. */
+    val output: AudioOutput = AudioOutput(OutputKind.SPEAKER)
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -56,9 +60,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         container.tts.status,
         ListenerStatus.connected,
         permissions,
-        combine(summary, container.transactionRepository.observeLatest()) { s: DailySummary, l: TransactionEntity? -> s to l }
-    ) { settings, tts, connected, perms, (sum, latest) ->
+        combine(summary, container.transactionRepository.observeLatest(), container.audioOutput.output) { s: DailySummary, l: TransactionEntity?, o: AudioOutput -> Triple(s, l, o) }
+    ) { settings, tts, connected, perms, (sum, latest, output) ->
         HomeUiState(
+            output = output,
             settings = settings,
             ttsStatus = tts,
             listenerConnected = connected,
@@ -78,6 +83,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             ignoringBatteryOptimization = SystemSettings.isIgnoringBatteryOptimizations(ctx)
         )
         todayStart.value = DayRange.startOfDay()
+        container.audioOutput.refresh()
+        container.refreshInstalledBanks()
     }
 
     fun setSpeakerEnabled(enabled: Boolean) = viewModelScope.launch {

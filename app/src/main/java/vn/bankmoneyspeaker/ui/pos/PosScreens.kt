@@ -90,7 +90,9 @@ class PosNav(
     val accounts: () -> Unit,
     val users: () -> Unit,
     val audit: () -> Unit,
-    val back: () -> Unit
+    val back: () -> Unit,
+    /** Thu chi (docs/CASHFLOW_DESIGN.md). */
+    val cashFlow: () -> Unit = {}
 )
 
 @Composable
@@ -235,6 +237,20 @@ private fun PosHomeScreen(vm: PosViewModel, user: PosUserEntity, nav: PosNav) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Giao dịch cần xử lý", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Color.Black)
                         Text("${exceptions.size}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.Black)
+                    }
+                }
+            }
+            item {
+                val unclassified by vm.unclassifiedCashFlow.collectAsState()
+                Card(Modifier.fillMaxWidth().clickable(onClick = nav.cashFlow),
+                    colors = CardDefaults.cardColors(containerColor = if (unclassified > 0) Color(0xFFFFF3E0) else MaterialTheme.colorScheme.surfaceVariant)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Thu chi", fontWeight = FontWeight.SemiBold, color = if (unclassified > 0) Color.Black else Color.Unspecified)
+                            Text(if (unclassified > 0) "$unclassified giao dịch chưa phân loại" else "Nhập hàng, chi phí, công nợ nhà cung cấp",
+                                style = MaterialTheme.typography.bodySmall, color = if (unclassified > 0) Color.Black else Color.Unspecified)
+                        }
+                        Text("›", style = MaterialTheme.typography.headlineSmall, color = if (unclassified > 0) Color.Black else Color.Unspecified)
                     }
                 }
             }
@@ -879,7 +895,11 @@ object PosAuditLabels {
         "EDIT_BANK_ACCOUNT" to "Sửa tài khoản nhận tiền", "ENABLE_BANK_ACCOUNT" to "Dùng lại tài khoản",
         "DISABLE_BANK_ACCOUNT" to "Ngừng dùng tài khoản", "OPEN_SESSION" to "Mở phiên", "CLOSE_SESSION" to "Đóng phiên",
         "CREATE_ORDER" to "Tạo đơn", "GENERATE_QR" to "Sinh QR", "AUTO_RECONCILE" to "Đối soát tự động",
-        "CONFIRM_PAID" to "Xác nhận đã thanh toán", "REJECT" to "Từ chối xác nhận", "LINK_TRANSACTION" to "Liên kết giao dịch"
+        "CONFIRM_PAID" to "Xác nhận đã thanh toán", "REJECT" to "Từ chối xác nhận", "LINK_TRANSACTION" to "Liên kết giao dịch",
+        "CF_CLASSIFY" to "Phân loại thu chi", "CF_AUTO_ALLOCATE" to "Tự trừ công nợ theo mã đơn", "CF_DELETE_RULE" to "Xoá quy tắc phân loại",
+        "CF_ADD_SUPPLIER" to "Thêm nhà cung cấp", "CF_EDIT_SUPPLIER" to "Sửa nhà cung cấp", "CF_ENABLE_SUPPLIER" to "Dùng lại nhà cung cấp",
+        "CF_DISABLE_SUPPLIER" to "Ngưng nhà cung cấp", "CF_CREATE_PURCHASE" to "Tạo đơn nhập hàng", "CF_CANCEL_PURCHASE" to "Huỷ đơn nhập hàng",
+        "CF_ADD_PAYMENT" to "Thanh toán đơn nhập", "CF_DELETE_PAYMENT" to "Xoá thanh toán đơn nhập"
     )
     fun label(action: String) = MAP[action] ?: action
 }

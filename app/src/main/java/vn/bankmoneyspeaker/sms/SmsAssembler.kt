@@ -38,7 +38,7 @@ object SmsAssembler {
         if (!settings.smsSourceEnabled) return emptyList()
         return messages.filter { sms ->
             val s = BankParser.normalizeSender(sms.sender)
-            settings.selectedBanks.any { bank -> bank.smsSenders.any { BankParser.normalizeSender(it) == s } }
+            settings.monitoredBanks.any { bank -> bank.smsSenders.any { BankParser.normalizeSender(it) == s } }
         }
     }
 

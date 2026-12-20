@@ -8,10 +8,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vn.bankmoneyspeaker.BankMoneySpeakerApp
+import vn.bankmoneyspeaker.audio.AudioOutput
+import vn.bankmoneyspeaker.audio.AudioOutputMonitor
 import vn.bankmoneyspeaker.core.TransactionType
 import vn.bankmoneyspeaker.data.AppSettings
 import vn.bankmoneyspeaker.parser.BankConfig
 import vn.bankmoneyspeaker.speech.SpeechTextBuilder
+import vn.bankmoneyspeaker.speech.TextToSpeechManager
+import vn.bankmoneyspeaker.speech.VoiceOption
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -34,6 +38,34 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setNotificationSource(v: Boolean) = launch { repo.setNotificationSourceEnabled(v) }
     fun setSmsSource(v: Boolean) = launch { repo.setSmsSourceEnabled(v) }
     fun setSpeechRate(v: Float) = launch { repo.setSpeechRate(v) }
+    fun setPitch(v: Float) = launch { repo.setTtsPitch(v) }
+
+    /** Giọng tiếng Việt có trên máy (rỗng khi TTS chưa sẵn sàng). */
+    val voices: StateFlow<List<VoiceOption>> = container.tts.voices
+
+    /** Chọn giọng ([name] null = mặc định), lưu lại và đọc thử ngay bằng giọng đó. */
+    fun selectVoice(name: String?, pitch: Float) {
+        launch { repo.setTtsVoice(name) }
+        container.tts.setVoice(name)
+        previewVoice(pitch)
+    }
+
+    /** Đọc thử câu mẫu với giọng hiện tại và cao độ [pitch] (chưa cần lưu). */
+    fun previewVoice(pitch: Float) {
+        val s = settings.value ?: AppSettings()
+        container.tts.setSpeechRate(s.speechRate)
+        container.tts.setVolume(s.volume)
+        container.tts.setPitch(pitch)
+        container.tts.speak(SpeechTextBuilder.build(1_500_000, TransactionType.CREDIT, "Ngân hàng", null, s.speechOptions))
+    }
+
+    /** Thiết bị đang phát: loa điện thoại / loa Bluetooth / tai nghe. */
+    val audioOutput: StateFlow<AudioOutput> = container.audioOutput.output
+    fun setBluetoothWake(v: Boolean) = launch { repo.setBluetoothWake(v) }
+    fun openBluetoothSettings() = AudioOutputMonitor.openBluetoothSettings(getApplication())
+    fun refreshAudioOutput() = container.audioOutput.refresh()
+
+    fun openVoiceDownload() = TextToSpeechManager.openInstallVoiceData(getApplication())
     fun setVolume(v: Float) = launch { repo.setVolume(v) }
     fun setReadDescription(v: Boolean) = launch { repo.setReadDescription(v) }
     fun setReadBankName(v: Boolean) = launch { repo.setReadBankName(v) }
@@ -49,6 +81,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun saveBank(bank: BankConfig) = launch { repo.upsertBank(bank) }
     fun deleteBank(id: String) = launch { repo.removeBank(id) }
     fun resetBanks() = launch { repo.resetBanksToDefault() }
+    fun setBankAuto(v: Boolean) = launch { repo.setBankAuto(v) }
+    fun refreshInstalledBanks() = container.refreshInstalledBanks()
 
     fun clearHistory() = launch { container.transactionRepository.deleteAll() }
 

@@ -21,6 +21,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import vn.bankmoneyspeaker.ui.pos.PosNav
+import vn.bankmoneyspeaker.data.roleEnum
+import vn.bankmoneyspeaker.pos.Role
+import vn.bankmoneyspeaker.ui.cashflow.CashFlowNav
+import vn.bankmoneyspeaker.ui.cashflow.CashFlowScreen
+import vn.bankmoneyspeaker.ui.cashflow.CashFlowViewModel
+import vn.bankmoneyspeaker.ui.cashflow.OwnerOnly
+import vn.bankmoneyspeaker.ui.cashflow.PurchaseDetailScreen
+import vn.bankmoneyspeaker.ui.cashflow.PurchasesScreen
+import vn.bankmoneyspeaker.ui.cashflow.SuppliersScreen
 import vn.bankmoneyspeaker.ui.pos.PosViewModel
 import vn.bankmoneyspeaker.ui.pos.PosRootScreen
 import vn.bankmoneyspeaker.ui.pos.PosSessionScreen
@@ -142,7 +151,15 @@ private object PosRoutes {
     const val ACCOUNTS = "pos/accounts"
     const val USERS = "pos/users"
     const val AUDIT = "pos/audit"
+    const val CASHFLOW = "pos/cashflow"
+    const val SUPPLIERS = "pos/suppliers"
+    const val PURCHASES = "pos/purchases"
+    const val PURCHASE = "pos/purchase/{id}"
     fun title(route: String?): String? = when (route) {
+        CASHFLOW -> "Thu chi"
+        SUPPLIERS -> "Nhà cung cấp"
+        PURCHASES -> "Đơn nhập hàng"
+        PURCHASE -> "Đơn nhập hàng"
         "pos" -> "Bán hàng"
         SESSION -> "Phiên bán hàng"
         ORDER -> "Đơn hàng"
@@ -175,8 +192,14 @@ private fun AppRoot() {
     val posNav = PosNav(
         session = { go("pos/session/$it") }, order = { go("pos/order/$it") }, display = { go("pos/display/$it") },
         exceptions = { go(PosRoutes.EXCEPTIONS) }, tx = { go("pos/tx/$it") }, accounts = { go(PosRoutes.ACCOUNTS) },
-        users = { go(PosRoutes.USERS) }, audit = { go(PosRoutes.AUDIT) }, back = { navController.popBackStack() }
+        users = { go(PosRoutes.USERS) }, audit = { go(PosRoutes.AUDIT) }, back = { navController.popBackStack() },
+        cashFlow = { go(PosRoutes.CASHFLOW) }
     )
+    val cashVm: CashFlowViewModel = viewModel()
+    val cashNav = CashFlowNav(suppliers = { go(PosRoutes.SUPPLIERS) }, purchases = { go(PosRoutes.PURCHASES) },
+        purchase = { go("pos/purchase/$it") })
+    val posUser by posVm.currentUser.collectAsState()
+    val isOwner = posUser?.roleEnum == Role.OWNER
     // Một ViewModel cho cả menu QR (form giữ nguyên khi sang màn chọn ngân hàng / lịch sử).
     val qrVm: QrViewModel = viewModel()
 
@@ -264,6 +287,12 @@ private fun AppRoot() {
             composable(PosRoutes.ACCOUNTS) { PosAccountsScreen(posVm) }
             composable(PosRoutes.USERS) { PosUsersScreen(posVm) }
             composable(PosRoutes.AUDIT) { PosAuditScreen(posVm) }
+            composable(PosRoutes.CASHFLOW) { OwnerOnly(isOwner) { CashFlowScreen(cashVm, cashNav) } }
+            composable(PosRoutes.SUPPLIERS) { OwnerOnly(isOwner) { SuppliersScreen(cashVm) } }
+            composable(PosRoutes.PURCHASES) { OwnerOnly(isOwner) { PurchasesScreen(cashVm, cashNav) } }
+            composable(PosRoutes.PURCHASE, arguments = idArg) { e ->
+                OwnerOnly(isOwner) { PurchaseDetailScreen(cashVm, e.arguments?.getLong("id") ?: 0L) }
+            }
             composable(QrRoutes.FAVORITES) {
                 QrAccountBookScreen(qrVm, onUse = { navController.popBackStack(Destination.QR.route, inclusive = false) })
             }
