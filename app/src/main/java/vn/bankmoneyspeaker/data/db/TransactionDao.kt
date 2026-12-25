@@ -66,4 +66,8 @@ interface TransactionDao {
 
     @Query("DELETE FROM transactions")
     suspend fun deleteAll()
+
+    /** Cài đặt › Quản lý dữ liệu: number of saved transactions. */
+    @Query("SELECT COUNT(*) FROM transactions")
+    fun observeCount(): kotlinx.coroutines.flow.Flow<Long>
 }

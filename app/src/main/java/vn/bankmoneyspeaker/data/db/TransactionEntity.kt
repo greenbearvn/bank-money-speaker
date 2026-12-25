@@ -21,6 +21,7 @@ import vn.bankmoneyspeaker.dedup.DedupRecord
     indices = [
         Index(value = ["uniqueTxKey"], unique = true),
         Index(value = ["bankId", "receivedAt"]),
+        Index(value = ["receivedAt"]),
         Index(value = ["deduplicationKey"]),
         Index(value = ["notificationKey"])
     ]

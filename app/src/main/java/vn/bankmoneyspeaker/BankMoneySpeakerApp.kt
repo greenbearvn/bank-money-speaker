@@ -50,7 +50,8 @@ class AppContainer(context: Context) {
     val settingsSnapshot: StateFlow<AppSettings?> = settingsRepository.settings
         .stateIn(appScope, SharingStarted.Eagerly, null)
 
-    val processor = TransactionProcessor(settingsRepository, transactionRepository, tts, appScope, posRepository, cashFlowRepository)
+    val processor = TransactionProcessor(settingsRepository, transactionRepository, tts, appScope, posRepository, cashFlowRepository,
+        quietAlert = { vibrateShort(context) })
 
     init {
         // Đồng bộ tốc độ / âm lượng đọc với cấu hình.
@@ -75,5 +76,18 @@ class BankMoneySpeakerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+}
+
+/** Two short pulses (money in during quiet hours). */
+private fun vibrateShort(context: android.content.Context) {
+    val pattern = longArrayOf(0, 120, 120, 120)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+        val vm = context.getSystemService(android.os.VibratorManager::class.java) ?: return
+        vm.defaultVibrator.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
+    } else {
+        @Suppress("DEPRECATION")
+        val v = context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator ?: return
+        v.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
     }
 }

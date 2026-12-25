@@ -308,12 +308,17 @@ class PosRepository(
     suspend fun createNextOpenOrder(paidOrderId: Long, expiryMinutes: Int): Long? {
         val me = _currentUser.value ?: return null
         if (!Rbac.can(me.roleEnum, Permission.CREATE_ORDER)) return null
-        val o = dao.order(paidOrderId)?.takeIf { it.statusEnum == OrderStatus.PAID } ?: return null
-        val s = dao.session(o.sessionId)?.takeIf { it.statusEnum == SessionStatus.OPEN } ?: return null
-        val acc = dao.account(o.bankAccountId)?.takeIf { it.active } ?: return null
-        val id = createOrder(s.id, OrderQr.OPEN_AMOUNT, acc.id, null)
-        generateQr(id, includeAmount = false, expiryMinutes = expiryMinutes)
-        return id
+        // One transaction: order + QR together or nothing. Idempotent: a second call (two screens, a recreated
+        // ViewModel, a double tap) returns the open order already made after this payment instead of a new one.
+        return db.withTransaction {
+            val o = dao.order(paidOrderId)?.takeIf { it.statusEnum == OrderStatus.PAID } ?: return@withTransaction null
+            val s = dao.session(o.sessionId)?.takeIf { it.statusEnum == SessionStatus.OPEN } ?: return@withTransaction null
+            val acc = dao.account(o.bankAccountId)?.takeIf { it.active } ?: return@withTransaction null
+            dao.openOrderAfter(s.id, o.number, OrderQr.OPEN_AMOUNT)?.let { return@withTransaction it.id }
+            val id = createOrder(s.id, OrderQr.OPEN_AMOUNT, acc.id, null)
+            generateQr(id, includeAmount = false, expiryMinutes = expiryMinutes)
+            id
+        }
     }
 
     // ============================================================ Đối soát tự động

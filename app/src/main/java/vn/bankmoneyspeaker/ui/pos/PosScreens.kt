@@ -545,8 +545,9 @@ fun PosOrderScreen(vm: PosViewModel, orderId: Long, nav: PosNav) {
     val acc by produceState<PosBankAccountEntity?>(null, o.bankAccountId) { value = vm.repo.account(o.bankAccountId) }
     val session by produceState<vn.bankmoneyspeaker.data.db.PosSessionEntity?>(null, o.sessionId) { value = vm.repo.session(o.sessionId) }
     if (role == Role.STAFF && session?.statusEnum == SessionStatus.CLOSED) { Text("Phiên đã đóng", Modifier.padding(16.dp)); return }
-    val now by produceState(System.currentTimeMillis()) { while (true) { delay(15_000); value = System.currentTimeMillis() } }
     val latest = qrs.firstOrNull()
+    // Ticks only until the QR expires and only while the screen is visible (was: every 15 s forever).
+    val now by vn.bankmoneyspeaker.ui.common.rememberClockUntil(latest?.expiresAt)
     var includeAmount by remember(settings?.posQrIncludeAmount) { mutableStateOf(settings?.posQrIncludeAmount ?: true) }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -567,12 +568,10 @@ fun PosOrderScreen(vm: PosViewModel, orderId: Long, nav: PosNav) {
         } else if (o.statusEnum == OrderStatus.CANCELLED) {
             Text("Đơn đã huỷ, QR của đơn không còn dùng được.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else if (latest != null && a != null) {
-            val payload = remember(latest.id) { vm.repo.payload(latest, a) }
-            var bmp by remember(payload) { mutableStateOf<android.graphics.Bitmap?>(null) }
-            LaunchedEffect(payload) { bmp = withContext(Dispatchers.Default) { QrImage.qrBitmap(payload) } }
-            Box(Modifier.fillMaxWidth().widthIn(max = 420.dp).aspectRatio(1f).background(Color.White).align(Alignment.CenterHorizontally)) {
-                bmp?.let { Image(it.asImageBitmap(), "QR đơn ${o.code}", Modifier.fillMaxSize(), filterQuality = FilterQuality.None) }
-            }
+            // Rebuilt only when the QR row or the receiving account changes, not on recomposition.
+            val payload = remember(latest, a) { vm.repo.payload(latest, a) }
+            vn.bankmoneyspeaker.ui.common.QrCodeView(payload, "QR đơn ${o.code}",
+                Modifier.fillMaxWidth().widthIn(max = 420.dp).aspectRatio(1f).align(Alignment.CenterHorizontally))
             val expired = OrderQr.isExpired(latest.expiresAt, now)
             Text(
                 listOf(

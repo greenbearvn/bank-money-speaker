@@ -28,7 +28,7 @@ interface PosDao {
     // ---------------- Phiên
     @Insert suspend fun insertSession(s: PosSessionEntity): Long
     @Update suspend fun updateSession(s: PosSessionEntity)
-    @Query("SELECT * FROM pos_sessions ORDER BY (status = 'OPEN') DESC, number DESC") fun observeSessions(): Flow<List<PosSessionEntity>>
+    @Query("SELECT * FROM pos_sessions ORDER BY (status = 'OPEN') DESC, number DESC LIMIT 300") fun observeSessions(): Flow<List<PosSessionEntity>>
     @Query("SELECT * FROM pos_sessions WHERE id = :id") suspend fun session(id: Long): PosSessionEntity?
     @Query("SELECT * FROM pos_sessions WHERE id = :id") fun observeSession(id: Long): Flow<PosSessionEntity?>
     @Query("SELECT COALESCE(MAX(number), 0) FROM pos_sessions") suspend fun maxSessionNumber(): Long
@@ -44,6 +44,12 @@ interface PosDao {
     @Query("SELECT COALESCE(MAX(number), 0) FROM pos_orders") suspend fun maxOrderNumber(): Long
     @Query("SELECT * FROM pos_orders WHERE code = :code") suspend fun orderByCode(code: String): PosOrderEntity?
     @Query("SELECT COALESCE(MAX(seq), 0) FROM pos_orders WHERE sessionId = :sessionId") suspend fun maxOrderSeq(sessionId: Long): Int
+    /** Open-amount order already created after order [afterNumber] in this session and still waiting. */
+    @Query(
+        "SELECT * FROM pos_orders WHERE sessionId = :sessionId AND number > :afterNumber AND amount = :openAmount " +
+            "AND status NOT IN ('PAID','CANCELLED') ORDER BY number LIMIT 1"
+    )
+    suspend fun openOrderAfter(sessionId: Long, afterNumber: Long, openAmount: Long): PosOrderEntity?
     @Query("SELECT * FROM pos_orders WHERE status NOT IN ('PAID','CANCELLED') ORDER BY number DESC LIMIT 200") suspend fun unpaidOrders(): List<PosOrderEntity>
 
     // ---------------- QR

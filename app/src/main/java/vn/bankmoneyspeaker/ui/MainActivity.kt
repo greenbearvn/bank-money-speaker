@@ -219,6 +219,8 @@ private fun AppRoot() {
         ?: when {
             currentRoute?.startsWith("qr/") == true -> Destination.QR
             currentRoute?.startsWith("pos/") == true -> Destination.POS
+            currentRoute?.startsWith("settings/") == true -> Destination.SETTINGS
+            currentRoute?.startsWith("history/") == true -> Destination.HISTORY
             else -> Destination.HOME
         }
     val isQrSub = currentRoute?.startsWith("qr/") == true || currentRoute?.startsWith("pos/") == true
@@ -249,7 +251,9 @@ private fun AppRoot() {
     Scaffold(
         topBar = {
             // Home draws its own header (design "Bold Smart POS"), so no app bar there.
-            if (!fullscreen && currentRoute != Destination.HOME.route) CenterAlignedTopAppBar(
+            // Home and the settings screens draw their own headers (design), so no app bar there.
+            if (!fullscreen && currentRoute != Destination.HOME.route && currentRoute?.startsWith("settings") != true &&
+                currentRoute?.startsWith("history") != true) CenterAlignedTopAppBar(
                 title = {
                     Text(
                         QrRoutes.title(currentRoute) ?: PosRoutes.title(currentRoute)
@@ -298,9 +302,33 @@ private fun AppRoot() {
                     settings = { tab(Destination.SETTINGS.route) }
                 ))
             }
-            composable(Destination.HISTORY.route) { HistoryScreen() }
+            composable(Destination.HISTORY.route) {
+                HistoryScreen(onSearch = { navController.navigate(vn.bankmoneyspeaker.ui.history.HistoryRoutes.SEARCH) })
+            }
+            composable(vn.bankmoneyspeaker.ui.history.HistoryRoutes.SEARCH) {
+                vn.bankmoneyspeaker.ui.history.HistorySearchScreen(onBack = { navController.popBackStack() })
+            }
             composable(Destination.TEST.route) { TestScreen() }
-            composable(Destination.SETTINGS.route) { SettingsScreen() }
+            run {
+                val settingsNav = vn.bankmoneyspeaker.ui.settings.SettingsNav(
+                    open = { navController.navigate(it) },
+                    back = { navController.popBackStack() },
+                    history = {
+                        navController.navigate(Destination.HISTORY.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+                composable(Destination.SETTINGS.route) { SettingsScreen(settingsNav) }
+                composable(vn.bankmoneyspeaker.ui.settings.SettingsRoutes.SOURCE) { vn.bankmoneyspeaker.ui.settings.SourceScreen(settingsNav) }
+                composable(vn.bankmoneyspeaker.ui.settings.SettingsRoutes.VOICE) { vn.bankmoneyspeaker.ui.settings.VoiceScreen(settingsNav) }
+                composable(vn.bankmoneyspeaker.ui.settings.SettingsRoutes.TEMPLATES) { vn.bankmoneyspeaker.ui.settings.TemplatesScreen(settingsNav) }
+                composable(vn.bankmoneyspeaker.ui.settings.SettingsRoutes.BLUETOOTH) { vn.bankmoneyspeaker.ui.settings.BluetoothScreen(settingsNav) }
+                composable(vn.bankmoneyspeaker.ui.settings.SettingsRoutes.QUIET) { vn.bankmoneyspeaker.ui.settings.QuietScreen(settingsNav) }
+                composable(vn.bankmoneyspeaker.ui.settings.SettingsRoutes.THEME) { vn.bankmoneyspeaker.ui.settings.ThemeScreen(settingsNav) }
+                composable(vn.bankmoneyspeaker.ui.settings.SettingsRoutes.DATA) { vn.bankmoneyspeaker.ui.settings.DataScreen(settingsNav) }
+            }
 
             composable(Destination.QR.route) {
                 QrHomeScreen(

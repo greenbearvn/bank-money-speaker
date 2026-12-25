@@ -59,6 +59,11 @@ object QrFiles {
 
     /** Ghi ảnh vào cache riêng của app rồi mở Sharesheet (Zalo, Messenger, Gmail...). */
     fun share(context: Context, bitmap: Bitmap, text: String) {
+        context.startActivity(shareIntent(context, bitmap, text))
+    }
+
+    /** Writes the image (call off the main thread) and returns the Sharesheet intent to start on the main thread. */
+    fun shareIntent(context: Context, bitmap: Bitmap, text: String): Intent {
         val dir = File(context.cacheDir, "qr").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() } // chỉ giữ ảnh mới nhất
         val file = File(dir, "vietqr_${System.currentTimeMillis()}.png")
@@ -71,6 +76,6 @@ object QrFiles {
             clipData = ClipData.newRawUri("VietQR", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(send, "Chia sẻ mã QR").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return Intent.createChooser(send, "Chia sẻ mã QR").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

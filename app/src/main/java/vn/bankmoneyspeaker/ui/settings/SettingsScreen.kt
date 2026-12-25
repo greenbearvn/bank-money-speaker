@@ -2,48 +2,55 @@ package vn.bankmoneyspeaker.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.RadioButton
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
-import vn.bankmoneyspeaker.ui.theme.ThemeMode
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
-import vn.bankmoneyspeaker.domain.QuietHours
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import vn.bankmoneyspeaker.ui.common.StatusRow
 import androidx.compose.runtime.LaunchedEffect
-import vn.bankmoneyspeaker.speech.VoiceCatalog
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,276 +58,317 @@ import vn.bankmoneyspeaker.R
 import vn.bankmoneyspeaker.data.AppSettings
 import vn.bankmoneyspeaker.parser.BankConfig
 import vn.bankmoneyspeaker.sms.SmsFeature
-import vn.bankmoneyspeaker.speech.TextToSpeechManager
-import vn.bankmoneyspeaker.ui.common.SectionCard
-import vn.bankmoneyspeaker.ui.common.SwitchRow
-import java.util.Locale
+import vn.bankmoneyspeaker.ui.theme.ThemeMode
 
+/** Routes of the settings screens (design "Loa Báo Tiền — Cài đặt" and its sub-screens). */
+object SettingsRoutes {
+    const val HOME = "settings"
+    const val SOURCE = "settings/source"
+    const val VOICE = "settings/voice"
+    const val TEMPLATES = "settings/templates"
+    const val BLUETOOTH = "settings/bluetooth"
+    const val QUIET = "settings/quiet"
+    const val THEME = "settings/theme"
+    const val DATA = "settings/data"
+}
+
+class SettingsNav(val open: (String) -> Unit, val back: () -> Unit, val history: () -> Unit)
+
+/** Shows the spinner until settings are loaded, then [content]. */
 @Composable
-fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
+internal fun WithSettings(vm: SettingsViewModel, content: @Composable (AppSettings) -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val s = settings
-    if (s == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        return
+    if (s == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    else content(s)
+}
+
+// ================================================================== Cài đặt (home)
+
+/** One row of the home list, also used by the search. */
+private class HomeRow(val group: String, val icon: Int, val tint: @Composable () -> androidx.compose.ui.graphics.Color,
+                      val title: String, val subtitle: String, val keywords: String, val route: String)
+
+@Composable
+fun SettingsScreen(nav: SettingsNav, vm: SettingsViewModel = viewModel()) = WithSettings(vm) { s ->
+    val output by vm.audioOutput.collectAsStateWithLifecycle()
+    val voices by vm.voices.collectAsStateWithLifecycle()
+    val txCount by vm.transactionCount.collectAsStateWithLifecycle()
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { vm.refreshAudioOutput() }
+
+    val voiceLabel = voices.firstOrNull { it.name == s.ttsVoice }?.label ?: "Mặc định của máy"
+    val rows = listOf(
+        HomeRow("Nhận giao dịch", R.drawable.ic_notifications, { SColors.blue }, "Nguồn giao dịch",
+            SettingsText.source(s.notificationSourceEnabled, s.smsSourceEnabled, SmsFeature.isBuiltIn),
+            "ngân hàng sms thông báo tiền vào tiền ra ví", SettingsRoutes.SOURCE),
+        HomeRow("Nhận giao dịch", R.drawable.ic_copy, { SColors.green }, "Chống trùng giao dịch",
+            SettingsText.duplicate(s.duplicateWindowMinutes), "trùng nghi trùng phút", SettingsRoutes.SOURCE),
+        HomeRow("Âm thanh", R.drawable.ic_graphic_eq, { SColors.blue }, "Giọng đọc", SettingsText.voice(voiceLabel, s.speechRate),
+            "tốc độ âm lượng cao độ mẫu câu ting ting", SettingsRoutes.VOICE),
+        HomeRow("Âm thanh", R.drawable.ic_bluetooth, { SColors.blue }, "Loa Bluetooth", "Đang phát qua ${output.label.replaceFirstChar { it.lowercase() }}",
+            "bluetooth loa ngoài", SettingsRoutes.BLUETOOTH),
+        HomeRow("Âm thanh", R.drawable.ic_dark_mode, { SColors.amber }, "Giờ im lặng",
+            SettingsText.quiet(s.quietEnabled, s.quietStart, s.quietEnd, s.quietDays), "im lặng ban đêm rung", SettingsRoutes.QUIET),
+        HomeRow("Cá nhân hóa", R.drawable.ic_palette, { SColors.blue }, "Giao diện", SettingsText.theme(ThemeMode.fromName(s.themeMode)),
+            "sáng tối màu hình nền", SettingsRoutes.THEME),
+        HomeRow("Dữ liệu", R.drawable.ic_storage, { SColors.muted }, "Lịch sử giao dịch",
+            "Quản lý dữ liệu đã lưu · ${SettingsText.count(txCount)} giao dịch", "xoá sao lưu dung lượng", SettingsRoutes.DATA)
+    )
+    val shown = rows.filter { SettingsSearch.matches(query, it.title, it.subtitle, it.keywords, it.group) }
+
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item {
+            MainHeader("Cài đặt", R.drawable.ic_settings_gear) {
+                RoundIconButton(R.drawable.ic_search, "Tìm kiếm cài đặt", { searching = !searching; if (!searching) query = "" }, highlighted = searching)
+            }
+            if (searching) SearchBox(query, { query = it }, "Tìm cài đặt...")
+        }
+        item { SpeakerPanel(s.speakerEnabled, vm::setSpeakerEnabled) }
+        shown.groupBy { it.group }.forEach { (group, list) ->
+            item(key = group) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionTitle(group)
+                    GroupCard(list.map { r -> { NavRow(r.icon, r.tint(), r.title, r.subtitle) { nav.open(r.route) } } })
+                }
+            }
+        }
+        if (shown.isEmpty()) item {
+            Text("Không có cài đặt nào khớp \"$query\".", style = SType.BodyMd, color = SColors.muted, modifier = Modifier.padding(8.dp))
+        }
+        item { Spacer(Modifier.size(8.dp)) }
     }
-    SettingsContent(s, vm)
 }
 
 @Composable
-private fun SettingsContent(s: AppSettings, vm: SettingsViewModel) {
-    val context = LocalContext.current
-    var editingBank by remember { mutableStateOf<BankConfig?>(null) }
-    var confirmClear by remember { mutableStateOf(false) }
-    var editingQuiet by remember { mutableStateOf<QuietField?>(null) }
+internal fun SearchBox(value: String, onChange: (String) -> Unit, placeholder: String, autoFocus: Boolean = true) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (autoFocus) runCatching { focus.requestFocus() } }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 4.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(SColors.card)
+            .border(1.dp, SColors.blue, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(painterResource(R.drawable.ic_search), null, tint = SColors.blue, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(placeholder, style = SType.BodyMd, color = SColors.muted)
+            BasicTextField(value, onChange, singleLine = true, textStyle = SType.BodyMd.copy(color = SColors.text),
+                cursorBrush = SolidColor(SColors.blue), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+        }
+        if (value.isNotEmpty()) Icon(painterResource(R.drawable.ic_close), "Xoá tìm kiếm", tint = SColors.muted,
+            modifier = Modifier.size(20.dp).clickable { onChange("") })
+    }
+}
 
-    val smsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+/** "Loa báo tiền · Đang hoạt động" panel with the master switch. */
+@Composable
+private fun SpeakerPanel(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    HeroCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(40.dp).background(SColors.navy.copy(alpha = 0.6f), CircleShape)
+                    .border(1.dp, androidx.compose.ui.graphics.Color(0x66397BFF), CircleShape),
+                contentAlignment = Alignment.Center
+            ) { Icon(painterResource(R.drawable.ic_volume_up), null, tint = androidx.compose.ui.graphics.Color(0xFF29D9A0), modifier = Modifier.size(22.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text("Loa báo tiền", style = SType.TitleMd, color = SColors.heroText)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val c = if (enabled) androidx.compose.ui.graphics.Color(0xFF29D9A0) else androidx.compose.ui.graphics.Color(0xFF9AAAC1)
+                    Box(Modifier.size(8.dp).background(c, CircleShape))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (enabled) "Đang hoạt động" else "Đang tắt", style = SType.BodySm, color = c)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(SColors.navy.copy(alpha = 0.45f))
+                .border(1.dp, SColors.heroText.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
+                .clickable(role = Role.Switch) { onChange(!enabled) }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Bật loa báo tiền", Modifier.weight(1f), style = SType.TitleMd, color = SColors.heroText)
+            DesignSwitch(enabled, onChange, description = "Bật loa báo tiền")
+        }
+    }
+}
+
+// ================================================================== Nguồn giao dịch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SourceScreen(nav: SettingsNav, vm: SettingsViewModel = viewModel()) = WithSettings(vm) { s ->
+    val context = LocalContext.current
+    var bankSheet by remember { mutableStateOf(false) }
+    var dupSheet by remember { mutableStateOf(false) }
+    var editingBank by remember { mutableStateOf<BankConfig?>(null) }
+    var smsGranted by remember { mutableStateOf(SmsFeature.hasPermission(context)) }
+    val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        smsGranted = granted
         vm.setSmsSource(granted)
     }
+    LaunchedEffect(Unit) { vm.refreshInstalledBanks() }
+    val watched = s.selectedBanks
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // ---------- Chung
-        SectionCard(stringResource(R.string.settings_general)) {
-            SwitchRow(stringResource(R.string.settings_speaker), s.speakerEnabled, onChange = vm::setSpeakerEnabled)
-            SwitchRow(stringResource(R.string.settings_notification_source), s.notificationSourceEnabled, onChange = vm::setNotificationSource)
-            if (SmsFeature.isBuiltIn) {
-                val hasPerm = SmsFeature.hasPermission(context)
-                SwitchRow(
-                    label = stringResource(R.string.settings_sms_source),
-                    checked = s.smsSourceEnabled && hasPerm,
-                    supporting = if (!hasPerm) stringResource(R.string.settings_sms_need_permission)
-                    else if (s.smsSourceEnabled) stringResource(R.string.settings_sms_help) else null
-                ) { enable ->
-                    if (enable && !hasPerm) smsPermissionLauncher.launch(SmsFeature.PERMISSION)
-                    else vm.setSmsSource(enable)
-                }
-            }
-            SwitchRow(stringResource(R.string.settings_announce_debit), s.announceDebit, onChange = vm::setAnnounceDebit)
-            SwitchRow(stringResource(R.string.settings_speak_suspected), s.speakSuspectedDuplicates, onChange = vm::setSpeakSuspected)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        SubHeader("Nguồn giao dịch", nav.back)
 
-            var window by remember(s.duplicateWindowMinutes) { mutableFloatStateOf(s.duplicateWindowMinutes.toFloat()) }
-            Text("${stringResource(R.string.settings_dup_window)}: ${window.toInt()}")
-            Slider(
-                value = window, onValueChange = { window = it }, valueRange = 1f..30f, steps = 28,
-                onValueChangeFinished = { vm.setDuplicateWindow(window.toInt()) }
-            )
-        }
-
-        // ---------- Giao diện
-        SectionCard("Giao diện") {
-            val mode = ThemeMode.fromName(s.themeMode)
-            ThemeMode.entries.forEach { m ->
-                Row(
-                    Modifier.fillMaxWidth().selectable(selected = m == mode, role = Role.RadioButton) { vm.setThemeMode(m.name) },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = m == mode, onClick = null)
-                    Text(m.label, Modifier.padding(start = 8.dp))
-                }
-            }
-            if (mode == ThemeMode.AUTO_TIME) {
-                Text("Giao diện tối trong khoảng:", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { editingQuiet = QuietField.DARK_START }) { Text("Từ " + QuietHours.format(s.darkStart)) }
-                    OutlinedButton(onClick = { editingQuiet = QuietField.DARK_END }) { Text("Đến " + QuietHours.format(s.darkEnd)) }
-                }
-                if (s.darkStart == s.darkEnd) {
-                    Text("Giờ bắt đầu trùng giờ kết thúc: giao diện luôn sáng.", color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                SwitchRow("Màu theo hình nền (Android 12+)", s.dynamicColor,
-                    supporting = if (s.dynamicColor) "Đang dùng màu lấy từ hình nền" else "Đang dùng màu của app (xanh navy)",
-                    onChange = vm::setDynamicColor)
-            }
-        }
-
-        // ---------- Giờ im lặng
-        SectionCard(stringResource(R.string.settings_quiet)) {
-            SwitchRow(
-                label = stringResource(R.string.settings_quiet_enable),
-                checked = s.quietEnabled,
-                supporting = stringResource(R.string.settings_quiet_hint)
-            ) { vm.setQuietEnabled(it) }
-            if (s.quietEnabled) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { editingQuiet = QuietField.START }) {
-                        Text(stringResource(R.string.settings_quiet_from) + " " + QuietHours.format(s.quietStart))
-                    }
-                    OutlinedButton(onClick = { editingQuiet = QuietField.END }) {
-                        Text(stringResource(R.string.settings_quiet_to) + " " + QuietHours.format(s.quietEnd))
-                    }
-                }
-                if (s.quietStart == s.quietEnd) {
-                    Text(stringResource(R.string.settings_quiet_same), color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                } else if (s.quietStart > s.quietEnd) {
-                    Text(stringResource(R.string.settings_quiet_overnight), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-
-        // ---------- Ngân hàng
-        SectionCard(stringResource(R.string.settings_banks)) {
-            LaunchedEffect(Unit) { vm.refreshInstalledBanks() }
-            Text(stringResource(R.string.settings_banks_hint), style = MaterialTheme.typography.bodySmall)
-            if (s.banksEditable) {
-                SwitchRow(
-                    label = "Tự nhận app ngân hàng đã cài",
-                    checked = s.bankAuto,
-                    supporting = "Chỉ hiện ở bản nhà phát triển. Tắt để chọn tay và sửa cấu hình bên dưới."
-                ) { vm.setBankAuto(it) }
-            }
-            if (s.bankAuto) {
-                val (installed, others) = s.banks.partition { it.id in s.installedBankIds }
-                installed.forEach { bank -> StatusRow(bank.displayName, "Đang theo dõi", true) }
-                var showOthers by remember { mutableStateOf(false) }
-                TextButton(onClick = { showOthers = !showOthers }) {
-                    Text((if (showOthers) "Ẩn" else "Xem") + " ${others.size} ngân hàng / ví khác được hỗ trợ")
-                }
-                if (showOthers) Text(
-                    others.joinToString(" · ") { it.displayName } + "\nCài app của ngân hàng nào thì ngân hàng đó tự được theo dõi.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (s.installedBankIds.isEmpty()) Text(
-                    "Chưa thấy app ngân hàng nào trong danh sách trên. Ngân hàng của bạn chưa có? Liên hệ nhà phát triển để được bổ sung.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error
-                )
-            } else {
-                s.banks.forEach { bank ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Checkbox(checked = bank.id in s.selectedBankIds, onCheckedChange = { vm.setBankSelected(bank.id, it) })
-                        Column(Modifier.weight(1f)) {
-                            Text(bank.displayName)
-                            Text(
-                                (bank.packageNames.joinToString().ifEmpty { "—" }) +
-                                    if (!bank.verified) " · " + stringResource(R.string.bank_unverified) else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Nguồn thông báo")
+            GroupCard(listOfNotNull(
+                { SwitchLine("Thông báo ứng dụng ngân hàng", "Nhận giao dịch từ thông báo ngân hàng", s.notificationSourceEnabled, vm::setNotificationSource) },
+                if (SmsFeature.isBuiltIn) ({
+                    Column {
+                        SwitchLine("SMS ngân hàng", "Đọc tin nhắn biến động số dư", s.smsSourceEnabled && smsGranted, { on ->
+                            if (on && !smsGranted) smsLauncher.launch(SmsFeature.PERMISSION) else vm.setSmsSource(on)
+                        })
+                        if (s.smsSourceEnabled || !smsGranted) Row(
+                            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                .background(SColors.elevated).border(1.dp, SColors.border, RoundedCornerShape(16.dp)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Quyền đọc SMS", Modifier.weight(1f), style = SType.BodySm, color = SColors.text)
+                            Text(if (smsGranted) "Đã cấp quyền" else "Chưa cấp quyền", style = SType.LabelMd,
+                                color = if (smsGranted) SColors.green else SColors.coral)
                         }
-                        TextButton(onClick = { editingBank = bank }) { Text(stringResource(R.string.action_edit)) }
+                    }
+                }) else null
+            ))
+            if (!SmsFeature.isBuiltIn) Text("Bản cài từ Google Play không đọc SMS (chính sách của Google), chỉ nhận từ thông báo ứng dụng.",
+                style = SType.BodySm, color = SColors.muted)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Ngân hàng đang theo dõi")
+            val rows = mutableListOf<@Composable () -> Unit>()
+            watched.take(5).forEach { b -> rows += { BankLine(b.displayName, tracked = true) } }
+            if (watched.isEmpty()) rows += {
+                Text("Chưa thấy app ngân hàng nào được hỗ trợ trên máy. Cài app ngân hàng của bạn, hoặc liên hệ nhà phát triển để được bổ sung.",
+                    style = SType.BodySm, color = SColors.coral, modifier = Modifier.padding(16.dp))
+            }
+            rows += {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { bankSheet = true }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (watched.size > 5) "Xem tất cả ngân hàng (${watched.size} đang theo dõi)" else "Xem tất cả ngân hàng",
+                        Modifier.weight(1f), style = SType.LabelLg, color = SColors.text)
+                    Icon(painterResource(R.drawable.ic_chevron_right), null, tint = SColors.blue)
+                }
+            }
+            GroupCard(rows)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Loại giao dịch")
+            GroupCard(listOf(
+                { SwitchLine("Thông báo tiền vào", if (s.announceCredit) "Đọc to khi có tiền vào" else "Chỉ lưu lịch sử, không đọc", s.announceCredit, vm::setAnnounceCredit) },
+                { SwitchLine("Thông báo tiền ra", if (s.announceDebit) "Đọc to cả khi chuyển tiền đi" else "Chỉ lưu lịch sử, không đọc", s.announceDebit, vm::setAnnounceDebit) }
+            ))
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Chống trùng")
+            GroupCard(listOf(
+                { SwitchLine("Đọc cả giao dịch nghi trùng", "Giao dịch giống hệt trong thời gian kiểm tra", s.speakSuspectedDuplicates, vm::setSpeakSuspected) },
+                { ValueRow("Khoảng thời gian kiểm tra", "${s.duplicateWindowMinutes} phút", { dupSheet = true }) }
+            ))
+        }
+    }
+
+    if (bankSheet) ModalBottomSheet(onDismissRequest = { bankSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SColors.card) {
+        BankSheet(s, vm, onEdit = { editingBank = it }, onClose = { bankSheet = false })
+    }
+    if (dupSheet) ModalBottomSheet(onDismissRequest = { dupSheet = false }, containerColor = SColors.card) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Khoảng thời gian kiểm tra", style = SType.HeadlineMd, color = SColors.text)
+            Text("Hai giao dịch cùng số tiền, cùng ngân hàng trong khoảng này được coi là nghi trùng.", style = SType.BodySm, color = SColors.muted)
+            DuplicateWindows.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { m ->
+                        val sel = m == s.duplicateWindowMinutes
+                        Box(
+                            Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                                .background(if (sel) SColors.heroStart else SColors.elevated)
+                                .border(1.dp, if (sel) SColors.blue else SColors.border, RoundedCornerShape(12.dp))
+                                .clickable(role = Role.RadioButton) { vm.setDuplicateWindow(m); dupSheet = false },
+                            contentAlignment = Alignment.Center
+                        ) { Text("$m phút", style = SType.LabelLg, color = if (sel) SColors.heroText else SColors.text) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = {
-                        editingBank = BankConfig(id = "custom_" + System.currentTimeMillis(), displayName = "", custom = true)
-                    }) { Text(stringResource(R.string.settings_add_bank)) }
-                    TextButton(onClick = vm::resetBanks) { Text(stringResource(R.string.settings_reset_banks)) }
-                }
-            }
-        }
-
-        // ---------- Loa Bluetooth
-        BluetoothSection(vm, s.bluetoothWake)
-
-        // ---------- Giọng đọc
-        SectionCard(stringResource(R.string.settings_voice)) {
-            var rate by remember(s.speechRate) { mutableFloatStateOf(s.speechRate) }
-            var volume by remember(s.volume) { mutableFloatStateOf(s.volume) }
-            var credit by remember(s.creditTemplate) { mutableStateOf(s.creditTemplate) }
-            var debit by remember(s.debitTemplate) { mutableStateOf(s.debitTemplate) }
-
-            SwitchRow("Phát \"ting ting\" trước khi đọc", s.chimeEnabled, onChange = vm::setChimeEnabled)
-            SwitchRow(
-                label = "Tăng âm lượng tối đa khi báo",
-                checked = s.boostVolume,
-                supporting = "Tạm đẩy âm lượng nhạc/media lên mức cao nhất, đọc xong trả lại như cũ"
-            ) { vm.setBoostVolume(it) }
-
-            Text("${stringResource(R.string.settings_rate)}: ${String.format(Locale.US, "%.1f", rate)}x")
-            Slider(value = rate, onValueChange = { rate = it }, valueRange = 0.5f..2.0f, steps = 14,
-                onValueChangeFinished = { vm.setSpeechRate(rate) })
-            Text("${stringResource(R.string.settings_volume)}: ${(volume * 100).toInt()}%")
-            Slider(value = volume, onValueChange = { volume = it }, valueRange = 0f..1f,
-                onValueChangeFinished = { vm.setVolume(volume) })
-
-            VoicePicker(vm, s.ttsVoice, s.ttsPitch)
-
-            SwitchRow(stringResource(R.string.settings_read_description), s.readDescription, onChange = vm::setReadDescription)
-            SwitchRow(stringResource(R.string.settings_read_bank), s.readBankName, onChange = vm::setReadBankName)
-
-            OutlinedTextField(
-                value = credit, onValueChange = { credit = it },
-                label = { Text(stringResource(R.string.settings_credit_template)) },
-                supportingText = { Text(stringResource(R.string.settings_template_hint)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = debit, onValueChange = { debit = it },
-                label = { Text(stringResource(R.string.settings_debit_template)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.setTemplates(credit, debit) }) { Text(stringResource(R.string.action_save)) }
-                OutlinedButton(onClick = { vm.previewSpeech(rate, volume, credit) }) { Text(stringResource(R.string.home_test_sound)) }
-            }
-            TextButton(onClick = { TextToSpeechManager.openTtsSettings(context) }) {
-                Text(stringResource(R.string.settings_tts_settings))
-            }
-        }
-
-        // ---------- Dữ liệu
-        SectionCard(stringResource(R.string.settings_data)) {
-            OutlinedButton(onClick = { confirmClear = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.settings_clear_history), color = MaterialTheme.colorScheme.error)
             }
         }
     }
-
     editingBank?.let { bank ->
-        BankEditDialog(
-            bank = bank,
-            onDismiss = { editingBank = null },
-            onSave = { vm.saveBank(it); editingBank = null },
-            onDelete = if (bank.custom) ({ vm.deleteBank(bank.id); editingBank = null }) else null
-        )
-    }
-
-    editingQuiet?.let { field ->
-        QuietTimeDialog(
-            initialMinute = when (field) {
-                QuietField.START -> s.quietStart
-                QuietField.END -> s.quietEnd
-                QuietField.DARK_START -> s.darkStart
-                QuietField.DARK_END -> s.darkEnd
-            },
-            onDismiss = { editingQuiet = null },
-            onConfirm = { m ->
-                when (field) {
-                    QuietField.START -> vm.setQuietStart(m)
-                    QuietField.END -> vm.setQuietEnd(m)
-                    QuietField.DARK_START -> vm.setDarkStart(m)
-                    QuietField.DARK_END -> vm.setDarkEnd(m)
-                }
-                editingQuiet = null
-            }
-        )
-    }
-
-    if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            text = { Text(stringResource(R.string.settings_clear_confirm)) },
-            confirmButton = {
-                TextButton(onClick = { vm.clearHistory(); confirmClear = false }) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) } }
-        )
+        BankEditDialog(bank = bank, onDismiss = { editingBank = null }, onSave = { vm.saveBank(it); editingBank = null },
+            onDelete = if (bank.custom) ({ vm.deleteBank(bank.id); editingBank = null }) else null)
     }
 }
 
 @Composable
-private fun BankEditDialog(
+private fun BankLine(name: String, tracked: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).background(if (tracked) SColors.greenContainer else SColors.elevated, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_bank_badge), null, tint = if (tracked) SColors.green else SColors.muted, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(name, Modifier.weight(1f), style = SType.TitleMd, color = SColors.text)
+        if (tracked) StatusPill("Đang theo dõi", SColors.green, SColors.greenContainer)
+    }
+}
+
+/**
+ * "Chọn ngân hàng theo dõi". Release: the catalog is the developer's (BankCatalog) and banks are watched
+ * automatically when their app is installed, so the list is read-only. Debug: manual choice and editing.
+ */
+@Composable
+private fun BankSheet(s: AppSettings, vm: SettingsViewModel, onEdit: (BankConfig) -> Unit, onClose: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (s.bankAuto) "Ngân hàng được hỗ trợ" else "Chọn ngân hàng theo dõi", Modifier.weight(1f), style = SType.HeadlineMd, color = SColors.text)
+            RoundIconButton(R.drawable.ic_close, "Đóng", onClose)
+        }
+        if (s.bankAuto) Text("Cài app của ngân hàng nào thì ngân hàng đó tự được theo dõi, không cần chọn.", style = SType.BodySm, color = SColors.muted)
+        if (s.banksEditable) SwitchLine("Tự nhận app ngân hàng đã cài", "Bản nhà phát triển: tắt để chọn tay và sửa cấu hình",
+            s.bankAuto, vm::setBankAuto)
+        SearchBox(q, { q = it }, "Tìm ngân hàng hoặc ví...", autoFocus = false)
+        val banks = s.banks.filter { SettingsSearch.matches(q, it.displayName, it.spokenName, it.id) }
+            .sortedByDescending { if (s.bankAuto) it.id in s.installedBankIds else it.id in s.selectedBankIds }
+        LazyColumn(Modifier.heightIn(max = 460.dp)) {
+            items(banks, key = { it.id }) { b ->
+                val on = if (s.bankAuto) b.id in s.installedBankIds else b.id in s.selectedBankIds
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .then(if (!s.bankAuto) Modifier.clickable { vm.setBankSelected(b.id, !on) } else Modifier)
+                        .padding(vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(b.displayName, style = SType.TitleMd, color = SColors.text)
+                        if (s.bankAuto) Text(if (on) "Đã cài · đang theo dõi" else "Chưa cài app trên máy", style = SType.BodySm, color = SColors.muted)
+                    }
+                    if (!s.bankAuto && s.banksEditable) TextButton(onClick = { onEdit(b) }) { Text(stringResource(R.string.action_edit)) }
+                    Icon(painterResource(if (on) R.drawable.ic_check_circle else R.drawable.ic_radio_off), null,
+                        tint = if (on) SColors.green else SColors.muted)
+                }
+            }
+        }
+        if (!s.bankAuto && s.banksEditable) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+            SecondaryButton(stringResource(R.string.settings_add_bank), {
+                onEdit(BankConfig(id = "custom_" + System.currentTimeMillis(), displayName = "", custom = true))
+            }, icon = R.drawable.ic_add)
+            SecondaryButton(stringResource(R.string.settings_reset_banks), vm::resetBanks, icon = R.drawable.ic_refresh)
+        }
+        Spacer(Modifier.size(8.dp))
+    }
+}
+
+@Composable
+internal fun BankEditDialog(
     bank: BankConfig,
     onDismiss: () -> Unit,
     onSave: (BankConfig) -> Unit,
@@ -388,100 +436,3 @@ private fun BankEditDialog(
     )
 }
 
-private enum class QuietField { START, END, DARK_START, DARK_END }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun QuietTimeDialog(initialMinute: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
-    val state = rememberTimePickerState(initialHour = initialMinute / 60, initialMinute = initialMinute % 60, is24Hour = true)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onConfirm(state.hour * 60 + state.minute) }) { Text(stringResource(R.string.action_ok)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-        text = { TimePicker(state = state) }
-    )
-}
-
-/**
- * Chọn giọng đọc tiếng Việt có trên máy + cao độ. Engine không cho biết giọng nam hay nữ,
- * nên mỗi giọng có nút Nghe thử để người dùng tự chọn.
- */
-@Composable
-private fun VoicePicker(vm: SettingsViewModel, savedVoice: String, savedPitch: Float) {
-    val voices by vm.voices.collectAsState()
-    var pitch by remember(savedPitch) { mutableFloatStateOf(savedPitch) }
-    val selected = savedVoice.takeIf { v -> voices.any { it.name == v } }
-
-    Text("Giọng đọc", fontWeight = FontWeight.SemiBold)
-    if (voices.isEmpty()) {
-        Text(
-            "Chưa lấy được danh sách giọng (giọng đọc tiếng Việt chưa sẵn sàng). Kiểm tra ở Trang chủ.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    } else {
-        Text(
-            "Bấm vào một giọng để chọn và nghe thử, chọn giọng nam hay nữ tuỳ ý. Chỉ liệt kê giọng chạy trên máy, không cần mạng.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        VoiceRow("Mặc định của máy", null, selected == null) { vm.selectVoice(null, pitch) }
-        voices.forEach { v ->
-            VoiceRow(v.label, if (v.needsDownload) "Chưa tải dữ liệu giọng, bấm Tải" else null, selected == v.name) {
-                if (v.needsDownload) vm.openVoiceDownload() else vm.selectVoice(v.name, pitch)
-            }
-        }
-    }
-
-    Text("Cao độ: ${String.format(Locale.US, "%.1f", pitch)} (thấp = trầm, cao = thanh)")
-    Slider(
-        value = pitch, onValueChange = { pitch = it },
-        valueRange = VoiceCatalog.MIN_PITCH..VoiceCatalog.MAX_PITCH, steps = 14,
-        onValueChangeFinished = { vm.setPitch(pitch); vm.previewVoice(pitch) }
-    )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { vm.previewVoice(pitch) }) { Text("Nghe thử") }
-        if (pitch != VoiceCatalog.DEFAULT_PITCH) TextButton(onClick = {
-            pitch = VoiceCatalog.DEFAULT_PITCH; vm.setPitch(pitch); vm.previewVoice(pitch)
-        }) { Text("Cao độ mặc định") }
-    }
-}
-
-@Composable
-private fun VoiceRow(label: String, supporting: String?, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(label)
-            supporting?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        }
-    }
-}
-
-/** Loa Bluetooth: Android tự phát qua loa đã kết nối (luồng Media); ở đây chỉ hiện trạng thái, mở kết nối, thử loa. */
-@Composable
-private fun BluetoothSection(vm: SettingsViewModel, bluetoothWake: Boolean) {
-    val output by vm.audioOutput.collectAsState()
-    LaunchedEffect(Unit) { vm.refreshAudioOutput() }
-    SectionCard("Loa Bluetooth") {
-        StatusRow("Đang phát qua", output.label, if (output.isBluetooth) true else null)
-        Text(
-            if (output.isBluetooth) "Tiếng báo tiền đang phát qua loa Bluetooth. Tắt loa hoặc ngắt kết nối thì tự phát lại qua loa điện thoại."
-            else "Kết nối điện thoại với loa Bluetooth trong Cài đặt Bluetooth của máy, tiếng báo sẽ tự phát qua loa đó. Không cần cấp thêm quyền.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = vm::openBluetoothSettings) { Text(if (output.isBluetooth) "Đổi loa Bluetooth" else "Kết nối loa Bluetooth") }
-            OutlinedButton(onClick = { vm.previewVoice(vm.settings.value?.ttsPitch ?: VoiceCatalog.DEFAULT_PITCH) }) { Text("Thử loa") }
-        }
-        SwitchRow(
-            label = "Đánh thức loa trước khi đọc",
-            checked = bluetoothWake,
-            supporting = "Chỉ khi phát qua Bluetooth: phát 0,7 giây im lặng để loa bật lại, tránh mất chữ đầu \"Bạn vừa…\""
-        ) { vm.setBluetoothWake(it) }
-    }
-}

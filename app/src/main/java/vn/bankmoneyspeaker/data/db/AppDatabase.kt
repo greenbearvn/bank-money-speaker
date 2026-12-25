@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SupplierEntity::class, SupplierAccountEntity::class, CashClassificationEntity::class, CashRuleEntity::class,
         PurchaseOrderEntity::class, PurchasePaymentEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -103,6 +103,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 -> v6: index on transactions.receivedAt. History, Thu chi and every report filter by time only
+         * (without bankId), which the (bankId, receivedAt) index cannot serve. No data change. SQL from schemas/6.json.
+         */
+        const val INDEX_RECEIVED_AT_SQL = "CREATE INDEX IF NOT EXISTS `index_transactions_receivedAt` ON `transactions` (`receivedAt`)"
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(INDEX_RECEIVED_AT_SQL)
+            }
+        }
+
         val CASHFLOW_SQL: List<String> = listOf(
             "CREATE TABLE IF NOT EXISTS `suppliers` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `phone` TEXT, `goodsGroup` TEXT, `debtLimit` INTEGER, `note` TEXT, `active` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS `supplier_accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `supplierId` INTEGER NOT NULL, `bankName` TEXT NOT NULL, `accountNumber` TEXT NOT NULL, `accountName` TEXT, FOREIGN KEY(`supplierId`) REFERENCES `suppliers`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
@@ -124,7 +136,9 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                // Every schema change has a migration; no fallbackToDestructiveMigration: a missing one must fail loudly,
+                // never wipe the user's transactions.
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

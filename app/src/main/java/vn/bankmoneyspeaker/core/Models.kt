@@ -31,7 +31,9 @@ enum class SpeechStatus {
     /** Không còn dùng (thông báo cũ giờ bị bỏ hẳn, không lưu); giữ lại để đọc được dữ liệu cũ. */
     SKIPPED_STALE,
     /** Trong khoảng giờ im lặng -> lưu nhưng không đọc. */
-    SKIPPED_QUIET
+    SKIPPED_QUIET,
+    /** Tắt "Thông báo tiền vào" trong Cài đặt -> lưu nhưng không đọc. */
+    SKIPPED_CREDIT_OFF
 }
 
 /** Trạng thái chống trùng. */

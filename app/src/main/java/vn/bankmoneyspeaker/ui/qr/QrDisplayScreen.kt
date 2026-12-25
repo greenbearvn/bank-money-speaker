@@ -78,19 +78,14 @@ fun CustomerQrDisplay(payload: String?, caption: String, subCaption: String?, on
         contentAlignment = Alignment.Center
     ) {
         if (payload == null) return@Box
-        var bitmap by remember(payload) { mutableStateOf<android.graphics.Bitmap?>(null) }
-        LaunchedEffect(payload) { bitmap = withContext(Dispatchers.Default) { QrImage.qrBitmap(payload, 1400) } }
 
         Column(
             Modifier.fillMaxSize().padding(vertical = 8.dp, horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // QR chiếm gần hết chiều cao, nằm chính giữa.
-            Box(Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true), contentAlignment = Alignment.Center) {
-                bitmap?.let { bmp ->
-                    Image(bmp.asImageBitmap(), "Mã QR chuyển khoản", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
-                }
-            }
+            vn.bankmoneyspeaker.ui.common.QrCodeView(payload, "Mã QR chuyển khoản",
+                Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true))
             Text(
                 caption, color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,

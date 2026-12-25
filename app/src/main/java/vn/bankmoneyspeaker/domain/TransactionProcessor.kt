@@ -1,7 +1,11 @@
 package vn.bankmoneyspeaker.domain
 
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import vn.bankmoneyspeaker.core.DuplicateStatus
 import vn.bankmoneyspeaker.core.ParseStatus
 import vn.bankmoneyspeaker.core.SpeechStatus
@@ -55,10 +59,42 @@ class TransactionProcessor(
     /** Đối soát đơn hàng (docs/POS_DESIGN.md); null = không dùng. */
     private val pos: PosRepository? = null,
     /** Thu chi (docs/CASHFLOW_DESIGN.md); null = không dùng. */
-    private val cashFlow: vn.bankmoneyspeaker.data.CashFlowRepository? = null
+    private val cashFlow: vn.bankmoneyspeaker.data.CashFlowRepository? = null,
+    /** Short vibration for money in during quiet hours (Cài đặt › Giờ im lặng › Rung nhẹ). */
+    private val quietAlert: (() -> Unit)? = null
 ) {
 
-    suspend fun process(msg: IncomingMessage): ProcessOutcome {
+    /**
+     * Inbox for NotificationListenerService: messages are handled one by one, in arrival order, on [scope]
+     * (the application scope). The service keeps no coroutine of its own, so a system unbind / onDestroy
+     * never cancels a transaction that is half saved or half spoken.
+     */
+    private val inbox = Channel<IncomingMessage>(INBOX_CAPACITY)
+    private val consuming = AtomicBoolean(false)
+
+    /**
+     * One message at a time across every entry point (notification inbox, SMS receiver, debug simulator, Test tab):
+     * dedup, POS reconciliation and cash-flow classification never interleave for two messages.
+     */
+    private val processLock = Mutex()
+
+    /** Event-driven entry point: returns immediately; never blocks the caller's (main) thread. */
+    fun submit(msg: IncomingMessage) {
+        if (consuming.compareAndSet(false, true)) {
+            scope.launch {
+                for (m in inbox) {
+                    runCatching { process(m) }.onFailure { AppLog.e("Process message failed", it) }
+                }
+            }
+        }
+        // Bounded inbox (backpressure): a burst beyond the buffer waits in a suspended send instead of being
+        // dropped (a money notification must never be lost) or growing memory without limit.
+        if (!inbox.trySend(msg).isSuccess) scope.launch { inbox.send(msg) }
+    }
+
+    suspend fun process(msg: IncomingMessage): ProcessOutcome = processLock.withLock { processLocked(msg) }
+
+    private suspend fun processLocked(msg: IncomingMessage): ProcessOutcome {
         val settings = settingsRepository.current()
         val bankParser = BankFilter.findBankParser(settings, msg.source, msg.origin)
             ?: return ProcessOutcome.Ignored("Không thuộc ngân hàng được chọn / nguồn đang tắt")
@@ -132,6 +168,9 @@ class TransactionProcessor(
                     }.onFailure { AppLog.e("Đối soát đơn lỗi", it) }.getOrNull()
                 } else null
                 val shouldSpeak = entity.speech == SpeechStatus.PENDING
+                if (entity.speech == SpeechStatus.SKIPPED_QUIET && entity.type == TransactionType.CREDIT && settings.quietVibrate) {
+                    runCatching { quietAlert?.invoke() }
+                }
                 if (shouldSpeak) speakTransaction(entity, bank.spokenName, settings, paid?.let { PosSpeech.paidText(it.orderSeq, it.amount) })
                 // Phân loại thu chi sau khi đã đọc: lỗi ở đây không được ảnh hưởng loa.
                 if (cashFlow != null && entity.duplicate != DuplicateStatus.DUPLICATE && parse.status == ParseStatus.OK &&
@@ -148,8 +187,9 @@ class TransactionProcessor(
         decision.status == DuplicateStatus.SUSPECTED && !s.speakSuspectedDuplicates -> SpeechStatus.SKIPPED_SUSPECTED
         !s.speakerEnabled -> SpeechStatus.SKIPPED_SPEAKER_OFF
         parse.type == TransactionType.DEBIT && !s.announceDebit -> SpeechStatus.SKIPPED_DEBIT
+        parse.type == TransactionType.CREDIT && !s.announceCredit -> SpeechStatus.SKIPPED_CREDIT_OFF
         parse.type != TransactionType.CREDIT && parse.type != TransactionType.DEBIT -> SpeechStatus.SKIPPED_NEEDS_REVIEW
-        s.quietEnabled && QuietHours.isQuietAt(now, s.quietStart, s.quietEnd) -> SpeechStatus.SKIPPED_QUIET
+        s.quietEnabled && QuietHours.isQuietAt(now, s.quietStart, s.quietEnd, s.quietDays) -> SpeechStatus.SKIPPED_QUIET
         else -> SpeechStatus.PENDING
     }
 
@@ -166,6 +206,9 @@ class TransactionProcessor(
 
     companion object {
         const val SIMULATED_LABEL = "[Giả lập]"
+
+        /** Banks send a handful of notifications per minute; 256 covers a large burst after the phone wakes up. */
+        const val INBOX_CAPACITY = 256
 
         /** Thông báo/giao dịch cũ hơn mức này (so với lúc nhận) bị bỏ qua hoàn toàn: không lưu, không đọc. */
         const val STALE_MS = 10 * 60 * 1000L

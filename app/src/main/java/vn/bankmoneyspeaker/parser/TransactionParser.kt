@@ -39,9 +39,10 @@ class TransactionParser(
     fun parse(raw: String?): ParseResult {
         val original = raw?.trim().orEmpty()
         if (original.isEmpty()) return ParseResult.notTransaction("Nội dung rỗng")
-        val folded = VietnameseText.fold(original)
-
-        if (OTP_REGEX.containsMatchIn(folded)) return ParseResult.otp()
+        val plain = VietnameseText.fold(original)
+        if (OTP_REGEX.containsMatchIn(plain)) return ParseResult.otp()
+        // "+1 500 000 VND" -> "+1.500.000 VND" (same length: indexes stay valid for the original text).
+        val folded = joinSpaceGroupedAmounts(plain)
 
         val descRange = findDescriptionRange(folded)
         val description = descRange?.let { cleanDescription(original.substring(it.first, it.last + 1)) }
@@ -403,7 +404,9 @@ class TransactionParser(
             Keyword("so tien giao dich", Role.AMOUNT), Keyword("so tien gd", Role.AMOUNT),
             Keyword("so tien", Role.AMOUNT), Keyword("st", Role.AMOUNT), Keyword("gd", Role.AMOUNT),
             Keyword("giao dich", Role.AMOUNT), Keyword("ps", Role.AMOUNT), Keyword("phat sinh", Role.AMOUNT),
-            Keyword("amount", Role.AMOUNT), Keyword("bien dong", Role.AMOUNT)
+            Keyword("amount", Role.AMOUNT), Keyword("bien dong", Role.AMOUNT),
+            // "Biến động số dư +200.000": the change, not the balance (longer keyword wins over "so du").
+            Keyword("bien dong so du", Role.AMOUNT), Keyword("thay doi so du", Role.AMOUNT)
         )
 
         private val GROUPED = Regex("\\d{1,3}(?:([.,])\\d{3})(?:\\1\\d{3})*")
@@ -429,6 +432,27 @@ class TransactionParser(
             }
             if (digits.length > 15) return null
             return digits.toLongOrNull()
+        }
+
+        private val SPACE_GROUPED = Regex("(?<![\\d.,])\\d{1,3}(?: \\d{3})+(?![\\d.,])")
+        private val CURRENCY_AFTER = Regex("^\\s?(vnd|dong|d)(?![a-z])")
+
+        /**
+         * Some banks group thousands with spaces ("+1 500 000 VND"). Spaces become dots, but only when the number
+         * is clearly money (sign right before or currency right after), so "OTP 123 456" or "TK 1234 567" stay as they are.
+         */
+        internal fun joinSpaceGroupedAmounts(folded: String): String {
+            if (!folded.contains(' ')) return folded
+            val sb = StringBuilder(folded)
+            for (m in SPACE_GROUPED.findAll(folded)) {
+                var i = m.range.first - 1
+                if (folded.getOrNull(i) == ' ') i--
+                val signed = folded.getOrNull(i) == '+' || folded.getOrNull(i) == '-'
+                val currency = CURRENCY_AFTER.containsMatchIn(folded.substring(m.range.last + 1))
+                if (!signed && !currency) continue
+                for (k in m.range) if (sb[k] == ' ') sb.setCharAt(k, '.')
+            }
+            return sb.toString()
         }
 
         /** "+500.000" -> ('+', 500000). */

@@ -6,16 +6,12 @@ import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import vn.bankmoneyspeaker.BankMoneySpeakerApp
 import vn.bankmoneyspeaker.core.TransactionSource
+import vn.bankmoneyspeaker.domain.BankFilter
 import vn.bankmoneyspeaker.domain.IncomingMessage
 import vn.bankmoneyspeaker.util.AppLog
 
@@ -31,14 +27,17 @@ object ListenerStatus {
 
 /**
  * Nhận thông báo từ hệ thống. Hệ thống Android tự bind/ unbind service này
- * (không cần foreground service, không polling).
+ * (event-driven: không foreground service, không polling, không vòng lặp).
+ *
+ * - Main thread chỉ làm việc nhẹ: lọc theo package, đọc vài chuỗi trong extras, rồi [TransactionProcessor.submit].
+ *   Phân tích, chống trùng, ghi Room, đọc loa chạy nền trong application scope, tuần tự.
+ * - Service không tạo CoroutineScope riêng: không có gì để huỷ, không giao dịch nào bị cắt ngang khi hệ thống unbind.
+ * - Không giữ Context/Service ở đâu: [ListenerStatus] chỉ giữ một Boolean; container là của Application.
  *
  * Bảo mật: thông báo của app KHÔNG thuộc danh sách ngân hàng được chọn bị bỏ qua ngay,
- * không đọc nội dung, không lưu, không log.
+ * không đọc nội dung, không lưu, không log. Khi cài đặt chưa nạp xong, chỉ app trong danh mục ngân hàng được đi tiếp.
  */
 class BankNotificationListenerService : NotificationListenerService() {
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -60,14 +59,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
         val container = (application as BankMoneySpeakerApp).container
         // Lọc nhanh theo package bằng cấu hình đã cache (chưa đọc nội dung thông báo).
-        val cached = container.settingsSnapshot.value
-        if (cached != null) {
-            if (!cached.notificationSourceEnabled) return
-            val monitored = cached.monitoredBanks.any { b ->
-                b.packageNames.any { it.equals(sbn.packageName, ignoreCase = true) }
-            }
-            if (!monitored) return
-        }
+        if (!BankFilter.passesPackageFilter(container.settingsSnapshot.value, sbn.packageName)) return
 
         val notification = sbn.notification ?: return
         // Bỏ qua notification tổng hợp của group -> tránh đọc trùng với notification con.
@@ -99,15 +91,11 @@ class BankNotificationListenerService : NotificationListenerService() {
             notificationKey = sbn.key,
             postedAt = notification.`when`.takeIf { it > 0 } ?: sbn.postTime
         )
-        scope.launch {
-            runCatching { container.processor.process(msg) }
-                .onFailure { AppLog.e("Process notification failed", it) }
-        }
+        container.processor.submit(msg)
     }
 
     override fun onDestroy() {
         ListenerStatus.set(false)
-        scope.cancel()
         super.onDestroy()
     }
 }

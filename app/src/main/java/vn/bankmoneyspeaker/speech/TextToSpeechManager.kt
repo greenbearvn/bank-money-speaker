@@ -20,14 +20,15 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Quản lý Android TextToSpeech:
+ * [SpeechManager] dùng chung cho cả app (một instance trong AppContainer). Quản lý Android TextToSpeech:
+ *  - Chỉ một engine TextToSpeech cho cả app, không tạo theo từng giao dịch; chỉ giữ application context.
  *  - Khởi tạo bất đồng bộ (lazy), kiểm tra hỗ trợ tiếng Việt vi-VN.
  *  - Hàng đợi: luôn dùng QUEUE_ADD -> không ngắt câu đang đọc khi có giao dịch mới.
  *    Câu đến trước khi TTS sẵn sàng được giữ trong [pending] và phát khi khởi tạo xong.
  *  - Điều chỉnh tốc độ đọc, âm lượng (KEY_PARAM_VOLUME).
  *  - Giải phóng TTS (shutdown) khi không còn màn hình nào dùng và đã rảnh [IDLE_RELEASE_MS].
  */
-class TextToSpeechManager(context: Context) {
+class TextToSpeechManager(context: Context) : SpeechManager {
 
     enum class Status { NOT_INITIALIZED, INITIALIZING, READY, LANGUAGE_MISSING_DATA, LANGUAGE_NOT_SUPPORTED, NO_ENGINE, ERROR }
 
@@ -51,6 +52,7 @@ class TextToSpeechManager(context: Context) {
     private var speaking = 0
 
     private val callbacks = ConcurrentHashMap<String, (Boolean) -> Unit>()
+    private val previews = PreviewGate()
 
     @Volatile private var speechRate = 1.0f
     @Volatile private var pitch = VoiceCatalog.DEFAULT_PITCH
@@ -120,8 +122,18 @@ class TextToSpeechManager(context: Context) {
         volume = v.coerceIn(0f, 1f)
     }
 
+    /** "Nghe thử": vào cùng hàng đợi, nhưng bỏ qua nếu một câu nghe thử khác còn đang chờ / đang đọc. */
+    override fun preview(text: String): Boolean {
+        if (text.isBlank() || previews.busy) return false
+        mainHandler.post {
+            val id = previews.tryStart(PreviewGate.PREFIX + System.nanoTime()) ?: return@post
+            speak(text, id)
+        }
+        return true
+    }
+
     /** Thêm câu vào hàng đợi phát. [onDone] được gọi với true khi đọc xong, false nếu lỗi. */
-    fun speak(text: String, utteranceId: String = "u-${System.nanoTime()}", onDone: ((Boolean) -> Unit)? = null) {
+    override fun speak(text: String, utteranceId: String, onDone: ((Boolean) -> Unit)?) {
         if (text.isBlank()) {
             onDone?.invoke(false); return
         }
@@ -142,7 +154,7 @@ class TextToSpeechManager(context: Context) {
                 Status.LANGUAGE_MISSING_DATA, Status.LANGUAGE_NOT_SUPPORTED -> {
                     // Kiểm tra lại: người dùng có thể vừa cài giọng tiếng Việt.
                     if (applyVietnamese()) doSpeak(Request(text, utteranceId, onDone))
-                    else onDone?.invoke(false)
+                    else { previews.finished(utteranceId); onDone?.invoke(false) }
                 }
             }
         }
@@ -259,7 +271,7 @@ class TextToSpeechManager(context: Context) {
     }
 
     private fun doSpeak(req: Request) {
-        val engine = tts ?: run { req.onDone?.invoke(false); return }
+        val engine = tts ?: run { previews.finished(req.utteranceId); req.onDone?.invoke(false); return }
         req.onDone?.let { callbacks[req.utteranceId] = it }
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume)
@@ -284,12 +296,13 @@ class TextToSpeechManager(context: Context) {
     }
 
     private fun failPending() {
-        while (pending.isNotEmpty()) pending.removeFirst().onDone?.invoke(false)
+        while (pending.isNotEmpty()) pending.removeFirst().let { previews.finished(it.utteranceId); it.onDone?.invoke(false) }
     }
 
     private fun finishUtterance(id: String?, success: Boolean) {
         if (id?.endsWith(CHIME_SUFFIX) == true || id?.endsWith(WAKE_SUFFIX) == true) return // chuông / im lặng: bỏ qua
         mainHandler.post {
+            previews.finished(id)
             speaking = (speaking - 1).coerceAtLeast(0)
             if (speaking == 0) {
                 audioManager.abandonAudioFocusRequest(focusRequest)
@@ -360,6 +373,7 @@ class TextToSpeechManager(context: Context) {
         }
         callbacks.values.forEach { it(false) }
         callbacks.clear()
+        previews.reset()
         speaking = 0
         chimeRegistered = false
         restoreVolume()

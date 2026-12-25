@@ -1,5 +1,7 @@
 package vn.bankmoneyspeaker.ui.qr
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -236,16 +238,40 @@ fun QrDetailScreen(vm: QrViewModel, id: Long, onNewQr: () -> Unit, onDisplay: ()
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Không tìm thấy mã QR") }
         return
     }
-    val payload = remember(it.id) { VietQr.buildPayload(it.toTransferInfo()) }
-    var bitmap by remember(payload) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(payload) { bitmap = withContext(Dispatchers.Default) { QrImage.qrBitmap(payload) } }
-
-    val lines = remember(it.id) { infoLines(it) }
+    // Keyed on the whole row: editing amount / content / account rebuilds the QR, recomposition does not.
+    val payload = remember(it) { VietQr.buildPayload(it.toTransferInfo()) }
+    val lines = remember(it) { infoLines(it) }
+    val scope = rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
     var pendingSave by remember { mutableStateOf(false) }
+    val fileName = "VietQR_${it.bankCode}_${it.accountNumber}_${it.id}"
+    // Image file built and written off the main thread; the bitmap is freed right after.
     val doSave = {
-        val bmp = QrImage.shareImage(payload, lines)
-        val uri = QrFiles.saveToGallery(context, bmp, "VietQR_${it.bankCode}_${it.accountNumber}_${it.id}")
-        Toast.makeText(context, if (uri != null) "Đã lưu vào thư viện ảnh (Pictures/BankMoneySpeaker)" else "Lưu ảnh thất bại", Toast.LENGTH_SHORT).show()
+        if (!working) {
+            working = true
+            scope.launch {
+                val uri = withContext(Dispatchers.Default) {
+                    val bmp = QrImage.shareImage(payload, lines)
+                    try { QrFiles.saveToGallery(context, bmp, fileName) } finally { bmp.recycle() }
+                }
+                working = false
+                Toast.makeText(context, if (uri != null) "Đã lưu vào thư viện ảnh (Pictures/BankMoneySpeaker)" else "Lưu ảnh thất bại", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val doShare = {
+        if (!working) {
+            working = true
+            scope.launch {
+                val intent = withContext(Dispatchers.Default) {
+                    val bmp = QrImage.shareImage(payload, lines)
+                    try { runCatching { QrFiles.shareIntent(context, bmp, lines.joinToString("\n")) }.getOrNull() } finally { bmp.recycle() }
+                }
+                working = false
+                if (intent != null) context.startActivity(intent)
+                else Toast.makeText(context, "Chia sẻ thất bại", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok && pendingSave) doSave() else if (!ok) Toast.makeText(context, "Cần quyền lưu ảnh", Toast.LENGTH_SHORT).show()
@@ -257,12 +283,7 @@ fun QrDetailScreen(vm: QrViewModel, id: Long, onNewQr: () -> Unit, onDisplay: ()
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Color.White), contentAlignment = Alignment.Center) {
-            bitmap?.let { bmp ->
-                // FilterQuality.None: giữ cạnh module sắc nét khi co giãn.
-                Image(bmp.asImageBitmap(), "Mã QR chuyển khoản", Modifier.fillMaxSize(), filterQuality = FilterQuality.None)
-            }
-        }
+        vn.bankmoneyspeaker.ui.common.QrCodeView(payload, "Mã QR chuyển khoản", Modifier.fillMaxWidth().aspectRatio(1f))
         Button(onClick = onDisplay, modifier = Modifier.fillMaxWidth()) { Text("Hiển thị cho khách (toàn màn hình)") }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -281,9 +302,7 @@ fun QrDetailScreen(vm: QrViewModel, id: Long, onNewQr: () -> Unit, onDisplay: ()
                 ) { pendingSave = true; permLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
                 else doSave()
             }, modifier = Modifier.weight(1f)) { Text("Lưu ảnh") }
-            Button(onClick = {
-                QrFiles.share(context, QrImage.shareImage(payload, lines), lines.joinToString("\n"))
-            }, modifier = Modifier.weight(1f)) { Text("Chia sẻ") }
+            Button(onClick = doShare, enabled = !working, modifier = Modifier.weight(1f)) { Text("Chia sẻ") }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { copyAccount(context, it.accountNumber) }, modifier = Modifier.weight(1f)) { Text("Sao chép STK") }

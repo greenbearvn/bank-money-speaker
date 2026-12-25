@@ -102,7 +102,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         )
         container.tts.setSpeechRate(s.speechRate)
         container.tts.setVolume(s.volume)
-        container.tts.speak(text)
+        container.tts.preview(text)
     }
 
     fun recheckTts() = container.tts.recheck()

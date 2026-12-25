@@ -168,7 +168,7 @@ class TestViewModel(application: Application) : AndroidViewModel(application) {
             if (speech != null) {
                 container.tts.setSpeechRate(s.speechRate)
                 container.tts.setVolume(s.volume)
-                container.tts.speak(speech)
+                container.tts.preview(speech)
             }
         }
     }

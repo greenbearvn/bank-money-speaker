@@ -168,7 +168,7 @@ interface CashFlowDao {
     @Query(
         "SELECT t.*, c.category AS cfCategory, c.supplierId AS cfSupplierId, c.method AS cfMethod, c.detail AS cfDetail " +
             "FROM transactions t JOIN cash_classifications c ON c.transactionId = t.id " +
-            "WHERE c.category IN $PURCHASE_IN AND t.transactionType = 'DEBIT' AND $COUNTED ORDER BY t.receivedAt DESC"
+            "WHERE c.category IN $PURCHASE_IN AND t.transactionType = 'DEBIT' AND $COUNTED ORDER BY t.receivedAt DESC LIMIT 5000"
     )
     fun observePurchaseTransfers(): Flow<List<TxWithClass>>
 
@@ -196,7 +196,7 @@ interface CashFlowDao {
         "SELECT t.*, c.category AS cfCategory, c.supplierId AS cfSupplierId, c.method AS cfMethod, c.detail AS cfDetail " +
             "FROM transactions t LEFT JOIN cash_classifications c ON c.transactionId = t.id " +
             "WHERE $COUNTED AND (c.transactionId IS NULL AND t.transactionType = 'DEBIT' OR c.category = 'UNCLASSIFIED') " +
-            "ORDER BY t.receivedAt DESC"
+            "ORDER BY t.receivedAt DESC LIMIT 2000"
     )
     fun observeUnclassified(): Flow<List<TxWithClass>>
 

@@ -42,6 +42,8 @@ data class AppSettings(
     val readDescription: Boolean = false,
     val readBankName: Boolean = false,
     val announceDebit: Boolean = false,
+    /** Read money in aloud (Cài đặt › Nguồn giao dịch › Thông báo tiền vào). Off = save only. */
+    val announceCredit: Boolean = true,
     val speakSuspectedDuplicates: Boolean = false,
     val creditTemplate: String = SpeechTextBuilder.DEFAULT_CREDIT_TEMPLATE,
     val debitTemplate: String = SpeechTextBuilder.DEFAULT_DEBIT_TEMPLATE,
@@ -50,6 +52,10 @@ data class AppSettings(
     val quietEnabled: Boolean = false,
     val quietStart: Int = QuietHours.DEFAULT_START,
     val quietEnd: Int = QuietHours.DEFAULT_END,
+    /** Days the quiet hours repeat on (1 = Monday .. 7 = Sunday); all days by default (old behaviour). */
+    val quietDays: Set<Int> = QuietHours.ALL_DAYS,
+    /** During quiet hours, vibrate briefly when money comes in (instead of reading it). */
+    val quietVibrate: Boolean = false,
     /** Giao diện: SYSTEM / LIGHT / DARK / AUTO_TIME (tối trong [darkStart, darkEnd)). */
     val themeMode: String = "SYSTEM",
     val darkStart: Int = 18 * 60,
@@ -114,6 +120,9 @@ class SettingsRepository(
         val READ_DESC = booleanPreferencesKey("read_description")
         val READ_BANK = booleanPreferencesKey("read_bank_name")
         val ANNOUNCE_DEBIT = booleanPreferencesKey("announce_debit")
+        val ANNOUNCE_CREDIT = booleanPreferencesKey("announce_credit")
+        val QUIET_DAYS = stringSetPreferencesKey("quiet_days")
+        val QUIET_VIBRATE = booleanPreferencesKey("quiet_vibrate")
         val SPEAK_SUSPECTED = booleanPreferencesKey("speak_suspected")
         val CREDIT_TEMPLATE = stringPreferencesKey("credit_template")
         val DEBIT_TEMPLATE = stringPreferencesKey("debit_template")
@@ -172,6 +181,9 @@ class SettingsRepository(
             readDescription = this[Keys.READ_DESC] ?: d.readDescription,
             readBankName = this[Keys.READ_BANK] ?: d.readBankName,
             announceDebit = this[Keys.ANNOUNCE_DEBIT] ?: d.announceDebit,
+            announceCredit = this[Keys.ANNOUNCE_CREDIT] ?: d.announceCredit,
+            quietDays = this[Keys.QUIET_DAYS]?.mapNotNull { it.toIntOrNull() }?.filter { it in 1..7 }?.toSet() ?: d.quietDays,
+            quietVibrate = this[Keys.QUIET_VIBRATE] ?: d.quietVibrate,
             speakSuspectedDuplicates = this[Keys.SPEAK_SUSPECTED] ?: d.speakSuspectedDuplicates,
             creditTemplate = this[Keys.CREDIT_TEMPLATE] ?: d.creditTemplate,
             debitTemplate = this[Keys.DEBIT_TEMPLATE] ?: d.debitTemplate,
@@ -205,6 +217,18 @@ class SettingsRepository(
     suspend fun setReadDescription(v: Boolean) = edit { it[Keys.READ_DESC] = v }
     suspend fun setReadBankName(v: Boolean) = edit { it[Keys.READ_BANK] = v }
     suspend fun setAnnounceDebit(v: Boolean) = edit { it[Keys.ANNOUNCE_DEBIT] = v }
+    suspend fun setAnnounceCredit(v: Boolean) = edit { it[Keys.ANNOUNCE_CREDIT] = v }
+    suspend fun setQuietDays(v: Set<Int>) = edit { it[Keys.QUIET_DAYS] = v.filter { d -> d in 1..7 }.map { d -> d.toString() }.toSet() }
+    suspend fun setQuietVibrate(v: Boolean) = edit { it[Keys.QUIET_VIBRATE] = v }
+
+    /** "Khôi phục cài đặt giọng đọc" from a backup file. */
+    suspend fun restoreVoice(b: vn.bankmoneyspeaker.ui.settings.VoiceBackup) = edit {
+        it[Keys.TTS_VOICE] = b.ttsVoice; it[Keys.RATE] = b.speechRate; it[Keys.TTS_PITCH] = b.ttsPitch; it[Keys.VOLUME] = b.volume
+        it[Keys.CHIME] = b.chimeEnabled; it[Keys.BT_WAKE] = b.bluetoothWake; it[Keys.BOOST] = b.boostVolume
+        it[Keys.READ_DESC] = b.readDescription; it[Keys.READ_BANK] = b.readBankName
+        if (b.creditTemplate.isNotBlank()) it[Keys.CREDIT_TEMPLATE] = b.creditTemplate
+        if (b.debitTemplate.isNotBlank()) it[Keys.DEBIT_TEMPLATE] = b.debitTemplate
+    }
     suspend fun setSpeakSuspected(v: Boolean) = edit { it[Keys.SPEAK_SUSPECTED] = v }
     suspend fun setCreditTemplate(v: String) = edit { it[Keys.CREDIT_TEMPLATE] = v }
     suspend fun setDebitTemplate(v: String) = edit { it[Keys.DEBIT_TEMPLATE] = v }

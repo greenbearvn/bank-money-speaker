@@ -12,6 +12,8 @@
         engine giọng nói (Google TTS, Samsung TTS...). Thiếu khai báo này -> TTS khởi tạo lỗi.
     -->
     <!-- Chỉ Android 8–9 cần để lưu ảnh QR vào thư viện; Android 10+ dùng MediaStore, không cần quyền. -->
+    <!-- Rung nhẹ khi nhận tiền trong giờ im lặng (Cài đặt › Giờ im lặng). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />

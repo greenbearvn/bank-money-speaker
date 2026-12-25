@@ -1,5 +1,6 @@
 package vn.bankmoneyspeaker.ui.theme
 
+import androidx.lifecycle.repeatOnLifecycle
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -82,13 +83,18 @@ fun rememberIsDark(mode: ThemeMode, darkStart: Int, darkEnd: Int): Boolean {
     val systemDark = isSystemInDarkTheme()
     var minute by remember { mutableIntStateOf(LocalTime.now().let { it.hour * 60 + it.minute }) }
     if (mode == ThemeMode.AUTO_TIME) {
-        LaunchedEffect(darkStart, darkEnd) {
-            while (true) {
-                val now = LocalTime.now()
-                minute = now.hour * 60 + now.minute
-                val wait = ThemeSchedule.millisUntilNextSwitch(minute, now.second, darkStart, darkEnd)
-                // Kiểm tra lại tối đa mỗi 15 phút (phòng khi người dùng đổi giờ hệ thống).
-                delay(wait.coerceIn(1_000L, 15 * 60_000L))
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(darkStart, darkEnd, lifecycle) {
+            // Only while the app is on screen: in the background nothing is drawn, so there is nothing to switch.
+            // Coming back re-reads the clock at once.
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    val now = LocalTime.now()
+                    minute = now.hour * 60 + now.minute
+                    val wait = ThemeSchedule.millisUntilNextSwitch(minute, now.second, darkStart, darkEnd)
+                    // Kiểm tra lại tối đa mỗi 15 phút (phòng khi người dùng đổi giờ hệ thống).
+                    delay(wait.coerceIn(1_000L, 15 * 60_000L))
+                }
             }
         }
     }

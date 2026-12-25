@@ -14,7 +14,7 @@ interface QrHistoryDao {
     @Update
     suspend fun update(item: QrHistoryEntity)
 
-    @Query("SELECT * FROM qr_history ORDER BY createdAt DESC, id DESC")
+    @Query("SELECT * FROM qr_history ORDER BY createdAt DESC, id DESC LIMIT 500")
     fun observeAll(): Flow<List<QrHistoryEntity>>
 
     /** Tài khoản yêu thích: mỗi (BIN, số TK) chỉ hiện bản mới nhất. */

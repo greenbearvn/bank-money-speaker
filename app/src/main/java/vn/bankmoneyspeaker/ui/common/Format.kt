@@ -59,6 +59,7 @@ object Format {
         SpeechStatus.SKIPPED_NEEDS_REVIEW -> "Không đọc (cần kiểm tra)"
         SpeechStatus.SKIPPED_STALE -> "Không đọc (thông báo cũ)"
         SpeechStatus.SKIPPED_QUIET -> "Không đọc (giờ im lặng)"
+        SpeechStatus.SKIPPED_CREDIT_OFF -> "Không đọc (tắt báo tiền vào)"
     }
 
     fun duplicate(s: DuplicateStatus) = when (s) {

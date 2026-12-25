@@ -37,6 +37,7 @@ class TransactionRepository(private val db: AppDatabase) {
     suspend fun updateSpeechStatus(id: Long, status: SpeechStatus) = dao.updateSpeechStatus(id, status.name)
 
     suspend fun deleteAll() = dao.deleteAll()
+    fun observeCount() = dao.observeCount()
 
     /** Removes only the transactions created by "Giả lập giao dịch" (note starts with "[Giả lập]"). */
     suspend fun deleteSimulated(): Int = dao.deleteByNotePrefix(vn.bankmoneyspeaker.domain.TransactionProcessor.SIMULATED_LABEL)
