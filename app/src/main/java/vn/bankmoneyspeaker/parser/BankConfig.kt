@@ -44,6 +44,9 @@ data class BankConfig(
  * Định dạng thông báo của các ngân hàng ngoài 8 ngân hàng đầu chưa có mẫu thật, dùng bộ phân tích chung.
  */
 object BankCatalog {
+    /** "vietcombank" -> "Vietcombank" for screens (falls back to the id). */
+    fun displayName(bankId: String): String = defaults.firstOrNull { it.id == bankId }?.displayName ?: bankId
+
     val defaults: List<BankConfig> = listOf(
         BankConfig(
             id = "mbbank", displayName = "MB Bank", spokenName = "MB Bank",

@@ -1,5 +1,11 @@
 package vn.bankmoneyspeaker.ui.test
 
+import vn.bankmoneyspeaker.BuildConfig
+import vn.bankmoneyspeaker.core.TransactionType
+import vn.bankmoneyspeaker.domain.ProcessOutcome
+import vn.bankmoneyspeaker.domain.SimulatedTransaction
+import vn.bankmoneyspeaker.ui.common.Format
+
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -29,7 +35,9 @@ data class TestUiState(
     val result: ParseResult? = null,
     val amountWords: String? = null,
     val dedup: DedupDecision? = null,
-    val speechText: String? = null
+    val speechText: String? = null,
+    /** Result of the last "Giả lập giao dịch". */
+    val simMessage: String? = null
 )
 
 /**
@@ -50,6 +58,68 @@ class TestViewModel(application: Application) : AndroidViewModel(application) {
     fun setText(v: String) = _state.update { it.copy(text = v) }
     fun setBank(id: String) = _state.update { it.copy(bankId = id) }
     fun setSource(v: TransactionSource) = _state.update { it.copy(source = v) }
+
+    /** Debug only: sends a fake bank notification through the real pipeline, so it lands in History. */
+    fun simulate(type: TransactionType, amount: Long, description: String?) {
+        viewModelScope.launch {
+            val s = container.settingsRepository.current()
+            val bank = s.banks.firstOrNull { it.id == _state.value.bankId } ?: s.selectedBanks.firstOrNull() ?: s.banks.firstOrNull()
+            val msg = bank?.let { SimulatedTransaction.message(it, type, amount, description, System.currentTimeMillis()) }
+            val text = when {
+                !BuildConfig.DEBUG -> "Chỉ có ở bản debug"
+                msg == null -> "Ngân hàng này không có app để giả lập thông báo"
+                else -> when (val out = container.processor.process(msg)) {
+                    is ProcessOutcome.Saved -> "Đã ghi vào Lịch sử: ${Format.signedMoney(out.entity.amount, out.entity.type)} · ${bank.displayName}" +
+                        (if (out.decision.status != vn.bankmoneyspeaker.core.DuplicateStatus.UNIQUE) " (${Format.duplicate(out.decision.status)})" else "") +
+                        (if (!out.spoken) " · không đọc loa (${Format.speech(out.entity.speech)})" else "")
+                    is ProcessOutcome.Ignored -> "Không ghi: ${out.reason}"
+                }
+            }
+            _state.update { it.copy(simMessage = text) }
+        }
+    }
+
+    fun seedSuggestionDemo() {
+        viewModelScope.launch {
+            val text = runCatching { container.cashFlowRepository.seedSuggestionDemo() }
+                .fold({ "Đã tạo $it giao dịch mẫu (5 đang chờ phân loại). Vào Bán hàng › Thu chi để xem \"Gợi ý phân loại\"." },
+                    { "Lỗi: ${it.message}" })
+            _state.update { it.copy(simMessage = text) }
+        }
+    }
+
+    fun seedExpenseDemo() {
+        viewModelScope.launch {
+            val text = runCatching { container.cashFlowRepository.seedExpenseDemo() }
+                .fold({ "Đã tạo $it giao dịch chi phí mẫu. Xem ở Bán hàng › Báo cáo › Chi phí kinh doanh." }, { "Lỗi: ${it.message}" })
+            _state.update { it.copy(simMessage = text) }
+        }
+    }
+
+    fun seedPersonalDemo() {
+        viewModelScope.launch {
+            val text = runCatching { container.cashFlowRepository.seedPersonalDemo() }
+                .fold({ "Đã tạo $it giao dịch chi tiêu cá nhân mẫu. Xem ở Bán hàng › Báo cáo › Chi tiêu cá nhân." }, { "Lỗi: ${it.message}" })
+            _state.update { it.copy(simMessage = text) }
+        }
+    }
+
+    fun seedSupplierDemo() {
+        viewModelScope.launch {
+            val text = runCatching { container.cashFlowRepository.seedSupplierDemo() }
+                .fold({ "Đã tạo 7 nhà cung cấp mẫu và $it giao dịch nhập hàng. Xem ở Bán hàng › Báo cáo › Nhập hàng theo nhà cung cấp." },
+                    { "Lỗi: ${it.message}" })
+            _state.update { it.copy(simMessage = text) }
+        }
+    }
+
+    fun deleteSimulated() {
+        viewModelScope.launch {
+            val n = container.transactionRepository.deleteSimulated()
+            val s = container.cashFlowRepository.deleteDemoSuppliers()
+            _state.update { it.copy(simMessage = "Đã xoá $n giao dịch giả lập" + if (s > 0) " và $s nhà cung cấp mẫu" else "") }
+        }
+    }
 
     fun runTest() {
         viewModelScope.launch {

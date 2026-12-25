@@ -20,7 +20,7 @@ Tài liệu nghiệp vụ và thiết kế cho menu **Bán hàng › Thu chi** (
 |---|---|---|
 | Doanh thu | Bán hàng | Tiền vào |
 | Nhập hàng | Thanh toán đầu mối · Đặt cọc nhập hàng · Thanh toán công nợ | Tiền ra |
-| Chi phí kinh doanh | Tiền thuê mặt bằng · Điện, nước · Lương nhân viên · Chi phí khác | Tiền ra |
+| Chi phí kinh doanh | Tiền thuê mặt bằng · Điện, nước · Lương nhân viên · Vận chuyển · Chi phí khác | Tiền ra |
 | Chi tiêu cá nhân | Mua sắm cá nhân · Chuyển tiền người thân | Tiền ra |
 | Khác | Thu khác (vào) · Chuyển giữa tài khoản (vào/ra) · Chưa phân loại | |
 
@@ -34,6 +34,16 @@ Tài liệu nghiệp vụ và thiết kế cho menu **Bán hàng › Thu chi** (
 
 Khi người dùng phân loại tay, có thể bật **"Ghi nhớ cho lần sau"** với một từ khoá (gợi ý sẵn từ nội dung) → tạo quy tắc lớp 3.
 Sau khi thêm/sửa NCC, quy tắc hay đơn nhập, app chạy lại tự phân loại cho các giao dịch **chưa được người dùng chọn**.
+
+## 3b. Gợi ý theo người nhận / người chuyển (chỉ gợi ý, không tự xác nhận)
+
+* Tên người ở đầu bên kia được tách từ nội dung chuyển khoản (`Counterparty`): sau "tới / đến / cho / từ / người nhận", hoặc một cụm chữ IN HOA 2–5 từ ("NGUYEN VAN A"). Mã dính số (BMS…, FT…) và từ thường gặp (chuyen, tien, ck…) bị bỏ.
+* Lịch sử = các giao dịch **người dùng đã tự phân loại** với cùng tên (`CounterpartySuggester`):
+  * ≥ 2 giao dịch và ≥ 80% cùng một loại → gợi ý mạnh: "12 giao dịch trước đều là nhập hàng".
+  * Lẫn lộn → gợi ý yếu: "3/5 giao dịch trước là mua sắm cá nhân · chưa chắc chắn".
+  * Chưa có → "Cần xác nhận".
+* Mọi gợi ý đều cần người dùng bấm **Xác nhận** (áp cho tất cả giao dịch đang chờ của người đó, có Hoàn tác) hoặc chọn loại khác. Hộp thoại phân loại chọn sẵn loại được gợi ý, vẫn phải bấm Lưu.
+* Dữ liệu mẫu (bản debug): tab Kiểm thử › "Tạo dữ liệu mẫu: gợi ý thu chi", hoặc `adb shell am broadcast -n vn.bankmoneyspeaker/.sms.DebugSmsSimulatorReceiver -a vn.bankmoneyspeaker.DEBUG_SMS --ez cashflow_demo true`. Xoá bằng "Xoá tất cả giao dịch giả lập".
 
 ## 4. Nhà cung cấp
 

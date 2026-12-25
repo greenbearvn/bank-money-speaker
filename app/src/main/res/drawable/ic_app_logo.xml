@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small speaker logo of the home header (from the design's inline SVG). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="22dp" android:height="22dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFF4F7FC" android:pathData="M4,9.5V14.5H7.5L12.5,18.5V5.5L7.5,9.5H4Z" />
+    <path android:strokeColor="#FF29D9A0" android:strokeWidth="2" android:strokeLineCap="round"
+        android:pathData="M15.5,8.5C16.8,9.6 17.5,11.2 17.5,12C17.5,12.8 16.8,14.4 15.5,15.5" />
+</vector>

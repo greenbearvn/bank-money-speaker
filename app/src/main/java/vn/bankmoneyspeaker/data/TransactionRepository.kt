@@ -38,6 +38,9 @@ class TransactionRepository(private val db: AppDatabase) {
 
     suspend fun deleteAll() = dao.deleteAll()
 
+    /** Removes only the transactions created by "Giả lập giao dịch" (note starts with "[Giả lập]"). */
+    suspend fun deleteSimulated(): Int = dao.deleteByNotePrefix(vn.bankmoneyspeaker.domain.TransactionProcessor.SIMULATED_LABEL)
+
     /** Chỉ đánh giá trùng lặp, không ghi gì (dùng cho màn hình kiểm thử). */
     suspend fun evaluateOnly(candidate: DedupRecord, windowMillis: Long): DedupDecision {
         val existing = loadExisting(candidate, windowMillis)

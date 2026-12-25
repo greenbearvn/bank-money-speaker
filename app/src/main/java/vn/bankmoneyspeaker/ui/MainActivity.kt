@@ -27,6 +27,19 @@ import vn.bankmoneyspeaker.ui.cashflow.CashFlowNav
 import vn.bankmoneyspeaker.ui.cashflow.CashFlowScreen
 import vn.bankmoneyspeaker.ui.cashflow.CashFlowViewModel
 import vn.bankmoneyspeaker.ui.cashflow.OwnerOnly
+import vn.bankmoneyspeaker.ui.cashflow.OverviewReportScreen
+import vn.bankmoneyspeaker.ui.cashflow.ReportNav
+import vn.bankmoneyspeaker.ui.cashflow.ReportsHomeScreen
+import vn.bankmoneyspeaker.ui.cashflow.TimelineReportScreen
+import vn.bankmoneyspeaker.ui.cashflow.UnclassifiedScreen
+import vn.bankmoneyspeaker.ui.cashflow.BusinessCashFlowScreen
+import vn.bankmoneyspeaker.ui.cashflow.ComparisonReportScreen
+import vn.bankmoneyspeaker.ui.cashflow.ExpenseReportScreen
+import vn.bankmoneyspeaker.ui.cashflow.ExpenseCategoryScreen
+import vn.bankmoneyspeaker.ui.cashflow.SupplierPurchaseReportScreen
+import vn.bankmoneyspeaker.ui.cashflow.SupplierPurchaseDetailScreen
+import vn.bankmoneyspeaker.pos.Permission
+import vn.bankmoneyspeaker.pos.Rbac
 import vn.bankmoneyspeaker.ui.cashflow.PurchaseDetailScreen
 import vn.bankmoneyspeaker.ui.cashflow.PurchasesScreen
 import vn.bankmoneyspeaker.ui.cashflow.SuppliersScreen
@@ -48,14 +61,10 @@ import vn.bankmoneyspeaker.ui.qr.QrHistoryScreen
 import vn.bankmoneyspeaker.ui.qr.QrHomeScreen
 import vn.bankmoneyspeaker.ui.qr.QrViewModel
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,6 +81,9 @@ import vn.bankmoneyspeaker.BankMoneySpeakerApp
 import vn.bankmoneyspeaker.R
 import vn.bankmoneyspeaker.ui.history.HistoryScreen
 import vn.bankmoneyspeaker.ui.home.HomeScreen
+import vn.bankmoneyspeaker.ui.home.HomeNav
+import vn.bankmoneyspeaker.ui.common.AppBottomBar
+import vn.bankmoneyspeaker.ui.common.BarItem
 import vn.bankmoneyspeaker.ui.settings.SettingsScreen
 import vn.bankmoneyspeaker.ui.test.TestScreen
 import vn.bankmoneyspeaker.ui.theme.BankMoneySpeakerTheme
@@ -98,7 +110,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            BankMoneySpeakerTheme(darkTheme = dark, dynamicColor = s?.dynamicColor ?: true) { AppRoot() }
+            BankMoneySpeakerTheme(darkTheme = dark, dynamicColor = s?.dynamicColor ?: false) { AppRoot() }
         }
     }
 
@@ -114,12 +126,13 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Destination(val route: String, @StringRes val label: Int, val icon: @Composable () -> ImageVector) {
+    // Order of the bottom bar: the design's Trang chủ, Lịch sử, QR (raised, middle), then Bán hàng, Kiểm thử, Cài đặt.
     HOME("home", R.string.nav_home, { Icons.Filled.Home }),
-    HISTORY("history", R.string.nav_history, { Icons.Filled.DateRange }),
-    POS("pos", R.string.nav_pos, { ImageVector.vectorResource(R.drawable.ic_pos) }),
+    HISTORY("history", R.string.nav_history, { ImageVector.vectorResource(R.drawable.ic_history) }),
     QR("qr", R.string.nav_qr, { ImageVector.vectorResource(R.drawable.ic_qr) }),
+    POS("pos", R.string.nav_pos, { ImageVector.vectorResource(R.drawable.ic_pos) }),
     TEST("test", R.string.nav_test, { Icons.Filled.Build }),
-    SETTINGS("settings", R.string.nav_settings, { Icons.Filled.Settings })
+    SETTINGS("settings", R.string.nav_settings, { ImageVector.vectorResource(R.drawable.ic_settings_gear) })
 }
 
 /** Màn con của menu QR (có nút quay lại). */
@@ -152,11 +165,35 @@ private object PosRoutes {
     const val USERS = "pos/users"
     const val AUDIT = "pos/audit"
     const val CASHFLOW = "pos/cashflow"
+    const val REPORTS = "pos/reports"
+    const val REPORT_OVERVIEW = "pos/reports/overview"
+    const val REPORT_TIMELINE = "pos/reports/timeline"
+    const val REPORT_SUPPLIERS = "pos/reports/suppliers"
+    const val REPORT_EXPENSES = "pos/reports/expenses"
+    const val REPORT_EXPENSE = "pos/reports/expense/{category}"
+    const val REPORT_PERSONAL = "pos/reports/personal"
+    const val REPORT_UNCLASSIFIED = "pos/reports/unclassified"
+    const val REPORT_BUSINESS = "pos/reports/business"
+    const val REPORT_COMPARE = "pos/reports/compare"
+    const val REPORT_PERSONAL_ITEM = "pos/reports/personal/{category}"
+    const val REPORT_SUPPLIER = "pos/reports/supplier/{id}"
     const val SUPPLIERS = "pos/suppliers"
     const val PURCHASES = "pos/purchases"
     const val PURCHASE = "pos/purchase/{id}"
     fun title(route: String?): String? = when (route) {
         CASHFLOW -> "Thu chi"
+        REPORTS -> "Báo cáo"
+        REPORT_OVERVIEW -> "Tổng quan"
+        REPORT_TIMELINE -> "Dòng tiền theo thời gian"
+        REPORT_SUPPLIERS -> "Nhập hàng theo nhà cung cấp"
+        REPORT_EXPENSES -> "Chi phí kinh doanh"
+        REPORT_EXPENSE -> "Giao dịch chi phí"
+        REPORT_PERSONAL -> "Chi tiêu cá nhân"
+        REPORT_UNCLASSIFIED -> "Giao dịch chưa phân loại"
+        REPORT_BUSINESS -> "Dòng tiền kinh doanh"
+        REPORT_COMPARE -> "So sánh kỳ"
+        REPORT_PERSONAL_ITEM -> "Giao dịch chi tiêu cá nhân"
+        REPORT_SUPPLIER -> "Nhập hàng của nhà cung cấp"
         SUPPLIERS -> "Nhà cung cấp"
         PURCHASES -> "Đơn nhập hàng"
         PURCHASE -> "Đơn nhập hàng"
@@ -193,19 +230,26 @@ private fun AppRoot() {
         session = { go("pos/session/$it") }, order = { go("pos/order/$it") }, display = { go("pos/display/$it") },
         exceptions = { go(PosRoutes.EXCEPTIONS) }, tx = { go("pos/tx/$it") }, accounts = { go(PosRoutes.ACCOUNTS) },
         users = { go(PosRoutes.USERS) }, audit = { go(PosRoutes.AUDIT) }, back = { navController.popBackStack() },
-        cashFlow = { go(PosRoutes.CASHFLOW) }
+        cashFlow = { go(PosRoutes.CASHFLOW) }, reports = { go(PosRoutes.REPORTS) }
     )
     val cashVm: CashFlowViewModel = viewModel()
     val cashNav = CashFlowNav(suppliers = { go(PosRoutes.SUPPLIERS) }, purchases = { go(PosRoutes.PURCHASES) },
         purchase = { go("pos/purchase/$it") })
     val posUser by posVm.currentUser.collectAsState()
     val isOwner = posUser?.roleEnum == Role.OWNER
+    val canReports = posUser?.roleEnum?.let { Rbac.can(it, Permission.VIEW_REPORTS) } == true
+    val reportNav = ReportNav(business = { go(PosRoutes.REPORT_BUSINESS) }, compare = { go(PosRoutes.REPORT_COMPARE) }, overview = { go(PosRoutes.REPORT_OVERVIEW) }, timeline = { go(PosRoutes.REPORT_TIMELINE) },
+        suppliers = { go(PosRoutes.REPORT_SUPPLIERS) }, supplier = { go("pos/reports/supplier/$it") },
+        expenses = { go(PosRoutes.REPORT_EXPENSES) }, expenseCategory = { go("pos/reports/expense/$it") },
+        personal = { go(PosRoutes.REPORT_PERSONAL) }, personalCategory = { go("pos/reports/personal/$it") }, unclassified = { go(PosRoutes.REPORT_UNCLASSIFIED) },
+        cashFlow = { go(PosRoutes.CASHFLOW) }, purchases = { go(PosRoutes.PURCHASES) })
     // Một ViewModel cho cả menu QR (form giữ nguyên khi sang màn chọn ngân hàng / lịch sử).
     val qrVm: QrViewModel = viewModel()
 
     Scaffold(
         topBar = {
-            if (!fullscreen) CenterAlignedTopAppBar(
+            // Home draws its own header (design "Bold Smart POS"), so no app bar there.
+            if (!fullscreen && currentRoute != Destination.HOME.route) CenterAlignedTopAppBar(
                 title = {
                     Text(
                         QrRoutes.title(currentRoute) ?: PosRoutes.title(currentRoute)
@@ -220,21 +264,17 @@ private fun AppRoot() {
             )
         },
         bottomBar = {
-            if (!fullscreen) NavigationBar {
-                Destination.entries.forEach { dest ->
-                    NavigationBarItem(
-                        selected = dest == current,
-                        onClick = {
-                            navController.navigate(dest.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(dest.icon(), contentDescription = null) },
-                        label = { Text(stringResource(dest.label), maxLines = 1) },
-                        alwaysShowLabel = false
-                    )
+            if (!fullscreen) {
+                val items = Destination.entries.map { d ->
+                    BarItem(d.route, if (d == Destination.QR) stringResource(R.string.nav_qr_tab) else stringResource(d.label), d.icon(),
+                        raised = d == Destination.QR)
+                }
+                AppBottomBar(items, current.route) { item ->
+                    navController.navigate(item.key) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
             }
         }
@@ -244,7 +284,20 @@ private fun AppRoot() {
             startDestination = Destination.HOME.route,
             modifier = if (fullscreen) Modifier else Modifier.padding(padding)
         ) {
-            composable(Destination.HOME.route) { HomeScreen() }
+            composable(Destination.HOME.route) {
+                fun tab(route: String) = navController.navigate(route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                HomeScreen(HomeNav(
+                    history = { tab(Destination.HISTORY.route) },
+                    qr = { tab(Destination.QR.route) },
+                    // Reports are owner-only: not logged in as owner -> the Bán hàng tab, which asks for the PIN.
+                    reports = { tab(Destination.POS.route); if (canReports) navController.navigate(PosRoutes.REPORTS) },
+                    settings = { tab(Destination.SETTINGS.route) }
+                ))
+            }
             composable(Destination.HISTORY.route) { HistoryScreen() }
             composable(Destination.TEST.route) { TestScreen() }
             composable(Destination.SETTINGS.route) { SettingsScreen() }
@@ -288,6 +341,27 @@ private fun AppRoot() {
             composable(PosRoutes.USERS) { PosUsersScreen(posVm) }
             composable(PosRoutes.AUDIT) { PosAuditScreen(posVm) }
             composable(PosRoutes.CASHFLOW) { OwnerOnly(isOwner) { CashFlowScreen(cashVm, cashNav) } }
+            composable(PosRoutes.REPORTS) {
+                val pending by posVm.unclassifiedCashFlow.collectAsState()
+                OwnerOnly(canReports) { ReportsHomeScreen(reportNav, pending) }
+            }
+            composable(PosRoutes.REPORT_COMPARE) { OwnerOnly(canReports) { ComparisonReportScreen(cashVm) } }
+            composable(PosRoutes.REPORT_BUSINESS) { OwnerOnly(canReports) { BusinessCashFlowScreen(cashVm, reportNav) } }
+            composable(PosRoutes.REPORT_UNCLASSIFIED) { OwnerOnly(canReports) { UnclassifiedScreen(cashVm) } }
+            composable(PosRoutes.REPORT_OVERVIEW) { OwnerOnly(canReports) { OverviewReportScreen(cashVm, reportNav) } }
+            composable(PosRoutes.REPORT_TIMELINE) { OwnerOnly(canReports) { TimelineReportScreen(cashVm) } }
+            composable(PosRoutes.REPORT_EXPENSES) { OwnerOnly(canReports) { ExpenseReportScreen(cashVm, reportNav) } }
+            composable(PosRoutes.REPORT_EXPENSE, arguments = listOf(navArgument("category") { type = NavType.StringType })) { e ->
+                OwnerOnly(canReports) { ExpenseCategoryScreen(cashVm, e.arguments?.getString("category").orEmpty()) }
+            }
+            composable(PosRoutes.REPORT_PERSONAL) { OwnerOnly(canReports) { ExpenseReportScreen(cashVm, reportNav, personalReport = true) } }
+            composable(PosRoutes.REPORT_PERSONAL_ITEM, arguments = listOf(navArgument("category") { type = NavType.StringType })) { e ->
+                OwnerOnly(canReports) { ExpenseCategoryScreen(cashVm, e.arguments?.getString("category").orEmpty(), personalReport = true) }
+            }
+            composable(PosRoutes.REPORT_SUPPLIERS) { OwnerOnly(canReports) { SupplierPurchaseReportScreen(cashVm, reportNav) } }
+            composable(PosRoutes.REPORT_SUPPLIER, arguments = idArg) { e ->
+                OwnerOnly(canReports) { SupplierPurchaseDetailScreen(cashVm, e.arguments?.getLong("id") ?: 0L) }
+            }
             composable(PosRoutes.SUPPLIERS) { OwnerOnly(isOwner) { SuppliersScreen(cashVm) } }
             composable(PosRoutes.PURCHASES) { OwnerOnly(isOwner) { PurchasesScreen(cashVm, cashNav) } }
             composable(PosRoutes.PURCHASE, arguments = idArg) { e ->

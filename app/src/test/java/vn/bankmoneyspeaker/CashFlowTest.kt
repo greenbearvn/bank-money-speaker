@@ -23,6 +23,12 @@ import vn.bankmoneyspeaker.cashflow.OpenPurchase
 import vn.bankmoneyspeaker.cashflow.PurchaseCodes
 import vn.bankmoneyspeaker.cashflow.PurchaseLedger
 import vn.bankmoneyspeaker.cashflow.PurchaseStatus
+import vn.bankmoneyspeaker.cashflow.QuickClassify
+import vn.bankmoneyspeaker.cashflow.Counterparty
+import vn.bankmoneyspeaker.cashflow.SuggestionDemo
+import vn.bankmoneyspeaker.cashflow.CounterpartySuggester
+import vn.bankmoneyspeaker.cashflow.CounterpartySuggestion
+import vn.bankmoneyspeaker.cashflow.CashGroup
 import vn.bankmoneyspeaker.cashflow.SupplierAccountRef
 import vn.bankmoneyspeaker.cashflow.SupplierRef
 import vn.bankmoneyspeaker.cashflow.TxInput
@@ -139,6 +145,15 @@ class CashFlowClassifierTest {
         assertEquals("chuyen tien me", CashFlowClassifier.suggestKeyword("Chuyển tiền mẹ 20/12 FT123"))
     }
 
+    @Test fun every_offered_group_has_a_default_category() {
+        for (type in listOf(TransactionType.DEBIT, TransactionType.CREDIT)) {
+            CashCategory.choicesFor(type).map { it.group }.distinct().forEach { g ->
+                val d = CashCategory.defaultFor(g, type)
+                assertTrue("$g/$type", d != null && d.group == g && d in CashCategory.choicesFor(type))
+            }
+        }
+    }
+
     @Test fun choices_follow_direction() {
         assertFalse(CashCategory.SALES in CashCategory.choicesFor(TransactionType.DEBIT))
         assertTrue(CashCategory.INTERNAL_TRANSFER in CashCategory.choicesFor(TransactionType.CREDIT))
@@ -212,3 +227,97 @@ class CashFlowSummaryTest {
         assertEquals("1234******", maskAccount("1234567890"))
     }
 }
+
+class QuickClassifyTest {
+    @Test fun swipe_direction_maps_to_category_for_money_out_only() {
+        assertEquals(CashCategory.SUPPLIER_PAYMENT, QuickClassify.forSwipe(QuickClassify.Swipe.LEFT, TransactionType.DEBIT))
+        assertEquals(CashCategory.PERSONAL_SHOPPING, QuickClassify.forSwipe(QuickClassify.Swipe.RIGHT, TransactionType.DEBIT))
+        assertNull(QuickClassify.forSwipe(QuickClassify.Swipe.LEFT, TransactionType.CREDIT))
+    }
+
+    @Test fun swipe_needs_enough_travel() {
+        assertEquals(QuickClassify.Swipe.LEFT, QuickClassify.swipeFrom(-400f, 1000f))
+        assertEquals(QuickClassify.Swipe.RIGHT, QuickClassify.swipeFrom(350f, 1000f))
+        assertNull(QuickClassify.swipeFrom(-300f, 1000f))
+        assertNull(QuickClassify.swipeFrom(500f, 0f))
+    }
+
+    @Test fun groups_for_mixed_selection() {
+        assertEquals(listOf(CashGroup.PURCHASE, CashGroup.EXPENSE, CashGroup.PERSONAL, CashGroup.OTHER),
+            QuickClassify.groupsFor(listOf(TransactionType.DEBIT)))
+        assertTrue(CashGroup.REVENUE in QuickClassify.groupsFor(listOf(TransactionType.DEBIT, TransactionType.CREDIT)))
+        assertEquals(listOf(CashGroup.REVENUE, CashGroup.OTHER), QuickClassify.groupsFor(listOf(TransactionType.CREDIT)))
+    }
+}
+
+class CounterpartyTest {
+    @Test fun names_from_common_transfer_contents() {
+        assertEquals("NGUYEN VAN A", Counterparty.extract("Chuyen tien toi NGUYEN VAN A 0123456789"))
+        assertEquals("NGUYEN VAN A", Counterparty.extract("NGUYEN VAN A CHUYEN TIEN"))
+        assertEquals("NGUYEN VAN A", Counterparty.extract("CK cho NGUYEN VAN A"))
+        assertEquals("TRAN VAN B", Counterparty.extract("ck cho tran van b"))
+        assertEquals("LE THI C", Counterparty.extract("Chuyển khoản đến Lê Thị C"))
+        assertEquals("PHAM THI D", Counterparty.extract("PHAM THI D ck"))
+        assertEquals("Nguyen Van A", Counterparty.display("NGUYEN VAN A"))
+    }
+
+    @Test fun no_name_in_plain_contents() {
+        assertNull(Counterparty.extract("Thanh toan tien hang"))
+        assertNull(Counterparty.extract("CK"))
+        assertNull(Counterparty.extract("BMS201226S1D3"))
+        assertNull(Counterparty.extract(null))
+    }
+
+    private val a = "NGUYEN VAN A"
+
+    @Test fun strong_when_almost_all_past_transactions_agree() {
+        val h = List(12) { a to CashCategory.SUPPLIER_PAYMENT }
+        val s = CounterpartySuggester.suggest(a, TransactionType.DEBIT, h)
+        assertEquals(CounterpartySuggestion.Level.STRONG, s.level)
+        assertEquals(CashCategory.SUPPLIER_PAYMENT, s.category)
+        assertEquals("12 giao dịch trước đều là nhập hàng", s.reason)
+    }
+
+    @Test fun weak_when_history_is_mixed() {
+        val h = List(3) { a to CashCategory.PERSONAL_SHOPPING } + List(2) { a to CashCategory.SUPPLIER_PAYMENT }
+        val s = CounterpartySuggester.suggest(a, TransactionType.DEBIT, h)
+        assertEquals(CounterpartySuggestion.Level.WEAK, s.level)
+        assertEquals(CashCategory.PERSONAL_SHOPPING, s.category)
+        assertEquals("3/5 giao dịch trước là mua sắm cá nhân", s.reason)
+    }
+
+    @Test fun no_history_needs_confirmation() {
+        val s = CounterpartySuggester.suggest("LE THI C", TransactionType.DEBIT, listOf(a to CashCategory.SHIPPING))
+        assertEquals(CounterpartySuggestion.Level.NONE, s.level)
+        assertNull(s.category)
+        assertEquals("Cần xác nhận", s.label)
+        assertEquals("Chưa có lịch sử giao dịch", s.reason)
+    }
+
+    @Test fun history_of_the_other_direction_is_ignored() {
+        val s = CounterpartySuggester.suggest(a, TransactionType.CREDIT, List(5) { a to CashCategory.SUPPLIER_PAYMENT })
+        assertEquals(CounterpartySuggestion.Level.NONE, s.level)
+    }
+
+    @Test fun shipping_keyword() {
+        assertEquals(CashCategory.SHIPPING,
+            CashFlowClassifier.classify(TxInput(TransactionType.DEBIT, 30_000, "Phi van chuyen don 12"), ClassifyContext()).category)
+    }
+}
+
+class SuggestionDemoTest {
+    @Test fun demo_data_shows_the_four_kinds_of_suggestion() {
+        val rows = SuggestionDemo.rows(1_766_200_000_000L)
+        val history = rows.filter { it.manual != null }.map { Counterparty.extract(it.desc)!! to it.manual!! }
+        val waiting = rows.filter { it.manual == null }
+        // The waiting ones must not be classified automatically (no keyword, different content).
+        val ctx = ClassifyContext(history = rows.filter { it.manual != null }.map { HistoryEntry(CashFlowClassifier.signature(it.desc), it.manual!!, null) })
+        waiting.forEach { assertEquals(it.desc, CashCategory.UNCLASSIFIED, CashFlowClassifier.classify(TxInput(TransactionType.DEBIT, it.amount, it.desc), ctx).category) }
+        val s = waiting.associate { w -> w.desc to CounterpartySuggester.suggest(Counterparty.extract(w.desc)!!, TransactionType.DEBIT, history) }
+        assertEquals("12 giao dịch trước đều là nhập hàng", s.getValue("CK cho NGUYEN VAN A").reason)
+        assertEquals("8 giao dịch trước đều là vận chuyển", s.getValue("TRAN VAN B nhan tien").reason)
+        assertEquals(CounterpartySuggestion.Level.WEAK, s.getValue("PHAM THI D ck").level)
+        assertEquals(CounterpartySuggestion.Level.NONE, s.getValue("Chuyen khoan den LE THI C").level)
+    }
+}
+

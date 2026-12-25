@@ -39,6 +39,7 @@ data class HomeUiState(
     val smsBuiltIn: Boolean = SmsFeature.isBuiltIn,
     val todayTotal: Long = 0,
     val todayCount: Int = 0,
+    val todayBanks: Int = 0,
     val latest: TransactionEntity? = null,
     /** Thiết bị đang phát tiếng báo. */
     val output: AudioOutput = AudioOutput(OutputKind.SPEAKER)
@@ -70,6 +71,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             permissions = perms,
             todayTotal = sum.total ?: 0L,
             todayCount = sum.count,
+            todayBanks = sum.banks,
             latest = latest
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())

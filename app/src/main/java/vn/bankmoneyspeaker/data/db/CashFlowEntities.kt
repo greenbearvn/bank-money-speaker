@@ -135,6 +135,14 @@ interface CashFlowDao {
     suspend fun supplier(id: Long): SupplierEntity?
 
     @Insert suspend fun insertSupplier(s: SupplierEntity): Long
+
+    // Debug sample data (note starts with "[Giả lập]").
+    @Query("DELETE FROM purchase_payments WHERE purchaseOrderId IN (SELECT id FROM purchase_orders WHERE note LIKE :prefix || '%')")
+    suspend fun deleteDemoPayments(prefix: String): Int
+    @Query("DELETE FROM purchase_orders WHERE note LIKE :prefix || '%'")
+    suspend fun deleteDemoPurchases(prefix: String): Int
+    @Query("DELETE FROM suppliers WHERE note LIKE :prefix || '%'")
+    suspend fun deleteDemoSuppliers(prefix: String): Int
     @Update suspend fun updateSupplier(s: SupplierEntity)
 
     @Query("SELECT * FROM supplier_accounts ORDER BY id")
@@ -156,6 +164,14 @@ interface CashFlowDao {
     )
     fun observeMonth(from: Long, to: Long): Flow<List<TxWithClass>>
 
+    /** Every money-out transfer classified as Nhập hàng (Báo cáo › Nhập hàng theo nhà cung cấp). */
+    @Query(
+        "SELECT t.*, c.category AS cfCategory, c.supplierId AS cfSupplierId, c.method AS cfMethod, c.detail AS cfDetail " +
+            "FROM transactions t JOIN cash_classifications c ON c.transactionId = t.id " +
+            "WHERE c.category IN $PURCHASE_IN AND t.transactionType = 'DEBIT' AND $COUNTED ORDER BY t.receivedAt DESC"
+    )
+    fun observePurchaseTransfers(): Flow<List<TxWithClass>>
+
     @Query(
         "SELECT t.*, c.category AS cfCategory, c.supplierId AS cfSupplierId, c.method AS cfMethod, c.detail AS cfDetail " +
             "FROM transactions t LEFT JOIN cash_classifications c ON c.transactionId = t.id " +
@@ -168,6 +184,21 @@ interface CashFlowDao {
             "WHERE $COUNTED AND (c.transactionId IS NULL AND t.transactionType = 'DEBIT' OR c.category = 'UNCLASSIFIED')"
     )
     fun observeUnclassifiedCount(): Flow<Int>
+
+    @Query(
+        "SELECT COUNT(*) FROM transactions t LEFT JOIN cash_classifications c ON c.transactionId = t.id " +
+            "WHERE $COUNTED AND (c.transactionId IS NULL AND t.transactionType = 'DEBIT' OR c.category = 'UNCLASSIFIED')"
+    )
+    suspend fun unclassifiedCountNow(): Int
+
+    /** Báo cáo › Giao dịch chưa phân loại: every one still waiting, all time (same rule as the count). */
+    @Query(
+        "SELECT t.*, c.category AS cfCategory, c.supplierId AS cfSupplierId, c.method AS cfMethod, c.detail AS cfDetail " +
+            "FROM transactions t LEFT JOIN cash_classifications c ON c.transactionId = t.id " +
+            "WHERE $COUNTED AND (c.transactionId IS NULL AND t.transactionType = 'DEBIT' OR c.category = 'UNCLASSIFIED') " +
+            "ORDER BY t.receivedAt DESC"
+    )
+    fun observeUnclassified(): Flow<List<TxWithClass>>
 
     @Query(
         "SELECT t.* FROM transactions t LEFT JOIN cash_classifications c ON c.transactionId = t.id " +
@@ -189,12 +220,23 @@ interface CashFlowDao {
 
     @Upsert suspend fun upsertClassification(c: CashClassificationEntity)
 
+    @Query("DELETE FROM cash_classifications WHERE transactionId = :txId")
+    suspend fun deleteClassification(txId: Long)
+
     @Query(
         "SELECT t.description AS description, c.category AS category, c.supplierId AS supplierId " +
             "FROM cash_classifications c JOIN transactions t ON t.id = c.transactionId " +
             "WHERE c.method = 'MANUAL' ORDER BY c.updatedAt DESC LIMIT 500"
     )
     suspend fun manualHistory(): List<ManualHistoryRow>
+
+    /** All choices the user made by hand: the base of the counterparty suggestions. */
+    @Query(
+        "SELECT t.description AS description, c.category AS category, c.supplierId AS supplierId " +
+            "FROM cash_classifications c JOIN transactions t ON t.id = c.transactionId " +
+            "WHERE c.method = 'MANUAL' ORDER BY c.updatedAt DESC LIMIT 3000"
+    )
+    fun observeManualHistory(): Flow<List<ManualHistoryRow>>
 
     // ---------------------------------------------------------------- rules
     @Query("SELECT * FROM cash_rules ORDER BY keyword")
@@ -246,6 +288,8 @@ interface CashFlowDao {
 
     companion object {
         /** Same rule as the daily totals in History: no duplicates, amount and direction known. */
+        /** Categories of the Nhập hàng group (checked by SupplierReportTest). */
+        const val PURCHASE_IN = "('SUPPLIER_PAYMENT','PURCHASE_DEPOSIT','DEBT_PAYMENT')"
         const val COUNTED = "t.duplicateStatus != 'DUPLICATE' AND t.parseStatus = 'OK' AND t.transactionType IN ('CREDIT','DEBIT') AND t.amount > 0"
     }
 }

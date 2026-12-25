@@ -19,6 +19,7 @@ import vn.bankmoneyspeaker.domain.TransactionProcessor
  *       -a vn.bankmoneyspeaker.DEBUG_SMS --es sender Vietcombank --es body "'SD TK ... +500,000VND ...'"
  * SMS nhiều phần: thay --es body bằng --esa parts "'phan 1','phan 2'" (--esa tách theo dấu phẩy -> viết số tiền bằng dấu chấm).
  * Xoá toàn bộ giao dịch giả lập: --ez clear true
+ * Dữ liệu mẫu "Gợi ý phân loại" thu chi: --ez cashflow_demo true
  *
  * Bản release và flavor play KHÔNG có receiver này.
  */
@@ -32,7 +33,53 @@ class DebugSmsSimulatorReceiver : BroadcastReceiver() {
             container.appScope.launch {
                 try {
                     val n = container.database.transactionDao().deleteByNotePrefix(TransactionProcessor.SIMULATED_LABEL)
+                    container.cashFlowRepository.deleteDemoSuppliers()
                     Log.i(TAG, "Đã xoá $n giao dịch giả lập")
+                } finally { pending.finish() }
+            }
+            return
+        }
+        if (intent.getBooleanExtra("personal_demo", false)) {
+            val pending = goAsync()
+            container.appScope.launch {
+                try {
+                    Log.i(TAG, "Đã tạo ${container.cashFlowRepository.seedPersonalDemo()} giao dịch chi tiêu cá nhân mẫu")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Tạo dữ liệu mẫu lỗi: ${e.message}")
+                } finally { pending.finish() }
+            }
+            return
+        }
+        if (intent.getBooleanExtra("expense_demo", false)) {
+            val pending = goAsync()
+            container.appScope.launch {
+                try {
+                    Log.i(TAG, "Đã tạo ${container.cashFlowRepository.seedExpenseDemo()} giao dịch chi phí mẫu")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Tạo dữ liệu mẫu lỗi: ${e.message}")
+                } finally { pending.finish() }
+            }
+            return
+        }
+        if (intent.getBooleanExtra("supplier_demo", false)) {
+            val pending = goAsync()
+            container.appScope.launch {
+                try {
+                    Log.i(TAG, "Đã tạo ${container.cashFlowRepository.seedSupplierDemo()} giao dịch nhập hàng mẫu")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Tạo dữ liệu mẫu lỗi: ${e.message}")
+                } finally { pending.finish() }
+            }
+            return
+        }
+        if (intent.getBooleanExtra("cashflow_demo", false)) {
+            val pending = goAsync()
+            container.appScope.launch {
+                try {
+                    val n = container.cashFlowRepository.seedSuggestionDemo()
+                    Log.i(TAG, "Đã tạo $n giao dịch mẫu thu chi")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Tạo dữ liệu mẫu lỗi: ${e.message}")
                 } finally { pending.finish() }
             }
             return

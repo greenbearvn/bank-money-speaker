@@ -8,7 +8,9 @@ import kotlinx.coroutines.flow.Flow
 
 data class DailySummary(
     val total: Long?,
-    val count: Int
+    val count: Int,
+    /** Different banks that sent money (home: "2 giao dịch · 2 ngân hàng"). */
+    val banks: Int = 0
 )
 
 @Dao
@@ -50,7 +52,7 @@ interface TransactionDao {
     fun observe(from: Long, to: Long, bankId: String?): Flow<List<TransactionEntity>>
 
     @Query(
-        "SELECT SUM(amount) AS total, COUNT(*) AS count FROM transactions " +
+        "SELECT SUM(amount) AS total, COUNT(*) AS count, COUNT(DISTINCT bankId) AS banks FROM transactions " +
             "WHERE transactionType = 'CREDIT' AND parseStatus = 'OK' AND duplicateStatus != 'DUPLICATE' " +
             "AND receivedAt >= :from AND receivedAt < :to"
     )

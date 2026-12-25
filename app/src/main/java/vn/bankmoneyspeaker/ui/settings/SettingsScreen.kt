@@ -136,7 +136,9 @@ private fun SettingsContent(s: AppSettings, vm: SettingsViewModel) {
                 }
             }
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                SwitchRow("Màu theo hình nền (Android 12+)", s.dynamicColor, onChange = vm::setDynamicColor)
+                SwitchRow("Màu theo hình nền (Android 12+)", s.dynamicColor,
+                    supporting = if (s.dynamicColor) "Đang dùng màu lấy từ hình nền" else "Đang dùng màu của app (xanh navy)",
+                    onChange = vm::setDynamicColor)
             }
         }
 

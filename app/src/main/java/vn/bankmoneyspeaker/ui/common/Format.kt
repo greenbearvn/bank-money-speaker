@@ -33,6 +33,8 @@ object Format {
 
     fun dateTime(millis: Long): String = SimpleDateFormat("HH:mm:ss dd/MM/yyyy", vi).format(Date(millis))
     fun time(millis: Long): String = SimpleDateFormat("HH:mm:ss", vi).format(Date(millis))
+    /** "22:30 · 20/12/2026" (home screen). */
+    fun timeDate(millis: Long): String = SimpleDateFormat("HH:mm · dd/MM/yyyy", vi).format(Date(millis))
     fun date(millis: Long): String = SimpleDateFormat("dd/MM/yyyy", vi).format(Date(millis))
 
     fun type(t: TransactionType) = when (t) {

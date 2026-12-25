@@ -30,9 +30,15 @@ enum class CashCategory(val group: CashGroup, val label: String, val direction: 
     RENT(CashGroup.EXPENSE, "Tiền thuê mặt bằng", CashDirection.OUT),
     UTILITIES(CashGroup.EXPENSE, "Điện, nước", CashDirection.OUT),
     PAYROLL(CashGroup.EXPENSE, "Lương nhân viên", CashDirection.OUT),
+    SHIPPING(CashGroup.EXPENSE, "Vận chuyển", CashDirection.OUT),
     OTHER_EXPENSE(CashGroup.EXPENSE, "Chi phí khác", CashDirection.OUT),
     PERSONAL_SHOPPING(CashGroup.PERSONAL, "Mua sắm cá nhân", CashDirection.OUT),
     FAMILY_TRANSFER(CashGroup.PERSONAL, "Chuyển tiền người thân", CashDirection.OUT),
+    PERSONAL_FOOD(CashGroup.PERSONAL, "Ăn uống", CashDirection.OUT),
+    PERSONAL_OTHER(CashGroup.PERSONAL, "Chi cá nhân khác", CashDirection.OUT),
+    /** Loans: tracked apart, never business cash flow (docs/REPORTS_DESIGN.md §9). */
+    LOAN_RECEIVED(CashGroup.OTHER, "Nhận tiền vay", CashDirection.IN),
+    LOAN_REPAYMENT(CashGroup.OTHER, "Trả gốc vay", CashDirection.OUT),
     INTERNAL_TRANSFER(CashGroup.OTHER, "Chuyển giữa tài khoản", CashDirection.BOTH),
     UNCLASSIFIED(CashGroup.OTHER, "Chưa phân loại", CashDirection.BOTH);
 
@@ -46,6 +52,15 @@ enum class CashCategory(val group: CashGroup, val label: String, val direction: 
 
     companion object {
         fun of(name: String?): CashCategory = entries.firstOrNull { it.name == name } ?: UNCLASSIFIED
+
+        /** Category used when the user only picks a group (one tap is enough to save). */
+        fun defaultFor(group: CashGroup, type: TransactionType): CashCategory? = when (group) {
+            CashGroup.REVENUE -> SALES
+            CashGroup.PURCHASE -> SUPPLIER_PAYMENT
+            CashGroup.EXPENSE -> OTHER_EXPENSE
+            CashGroup.PERSONAL -> PERSONAL_SHOPPING
+            CashGroup.OTHER -> if (type == TransactionType.CREDIT) OTHER_INCOME else INTERNAL_TRANSFER
+        }.takeIf { it.allows(type) }
 
         /** Choices offered to the user for one transaction (never UNCLASSIFIED). */
         fun choicesFor(type: TransactionType): List<CashCategory> = entries.filter { it != UNCLASSIFIED && it.allows(type) }
@@ -116,7 +131,9 @@ object CashFlowClassifier {
         "thue kiot" to CashCategory.RENT, "thue cua hang" to CashCategory.RENT,
         "tien dien" to CashCategory.UTILITIES, "tien nuoc" to CashCategory.UTILITIES, "hoa don dien" to CashCategory.UTILITIES,
         "hoa don nuoc" to CashCategory.UTILITIES, "evn" to CashCategory.UTILITIES, "cuoc internet" to CashCategory.UTILITIES,
-        "tra luong" to CashCategory.PAYROLL, "tien luong" to CashCategory.PAYROLL, "luong thang" to CashCategory.PAYROLL
+        "tra luong" to CashCategory.PAYROLL, "tien luong" to CashCategory.PAYROLL, "luong thang" to CashCategory.PAYROLL,
+        "van chuyen" to CashCategory.SHIPPING, "phi ship" to CashCategory.SHIPPING, "tien ship" to CashCategory.SHIPPING,
+        "cuoc xe" to CashCategory.SHIPPING
     )
 
     fun classify(tx: TxInput, ctx: ClassifyContext): Suggestion {
@@ -208,6 +225,199 @@ object CashFlowClassifier {
         val byCode = codes.mapNotNull { c -> orders.firstOrNull { it.code == c } }.distinctBy { it.id }
         return PurchaseLedger.autoAllocate(amount, byCode)
     }
+}
+
+// =============================================================== Counterparty suggestions
+
+/**
+ * Name of the person on the other side of a transfer, read from the transfer content:
+ * "chuyen tien toi NGUYEN VAN A", "NGUYEN VAN A chuyen tien", "CK cho Tran Van B".
+ * Returns an upper-case key without diacritics ("NGUYEN VAN A"), or null.
+ */
+object Counterparty {
+    private val STOP = setOf(
+        "chuyen", "tien", "ck", "ct", "thanh", "toan", "tt", "nhan", "gui", "tra", "mua", "hang", "don", "cho", "toi", "den",
+        "tu", "nd", "noi", "dung", "lan", "dot", "thang", "ngay", "luc", "tai", "khoan", "tk", "stk", "so", "phi", "ship",
+        "vnd", "ft", "ref", "ibft", "qr", "napas", "bms", "pnh", "giao", "dich", "gd", "khach", "va", "nop", "rut",
+        "the", "vi", "momo", "zalopay", "trace", "qua", "app", "mb", "vcb", "bidv", "acb", "tcb", "vpb", "nguoi",
+        "ben", "a/c", "acc", "account", "transfer", "from", "to", "payment", "hoan", "coc", "no", "luong", "dien", "nuoc"
+    )
+    private val INTRO = Regex("(?<![a-z])(?:toi|den|cho|tu|nguoi nhan|nguoi chuyen|ben nhan|ben chuyen)\\s+([a-z ]{3,60})")
+    private const val MIN_WORDS = 2
+    private const val MAX_WORDS = 5
+
+    fun extract(description: String?): String? {
+        val raw = description ?: return null
+        val folded = VietnameseText.fold(raw)
+        // 1. After an introducing word: "toi nguyen van a ..."
+        INTRO.findAll(folded).forEach { m -> name(m.groupValues[1].split(' '))?.let { return it } }
+        // 2. A run of upper-case words in the original text: "NGUYEN VAN A".
+        // Tokens glued to digits (BMS201226S1D3, FT123) are codes, not names: they break a run.
+        val words = VietnameseText.removeDiacritics(raw).split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
+        var run = mutableListOf<String>()
+        fun flush(): String? = name(run.map { it.lowercase() }).also { run = mutableListOf() }
+        for (w in words) {
+            if (w.all { it.isLetter() && it.isUpperCase() } && w.lowercase() !in STOP) run += w
+            else flush()?.let { return it }
+        }
+        return flush()
+    }
+
+    private fun name(tokens: List<String>): String? {
+        val t = tokens.map { it.trim() }.filter { it.isNotEmpty() }.takeWhile { it !in STOP && it.length <= 7 }.take(MAX_WORDS)
+        return if (t.size >= MIN_WORDS) t.joinToString(" ").uppercase() else null
+    }
+
+    /** "NGUYEN VAN A" -> "Nguyen Van A" for screens. */
+    fun display(key: String): String = key.split(' ').joinToString(" ") { w -> w.lowercase().replaceFirstChar { it.uppercase() } }
+}
+
+/** Suggestion only: the user always confirms (docs/CASHFLOW_DESIGN.md §3b). */
+data class CounterpartySuggestion(
+    val counterparty: String,
+    val category: CashCategory?,
+    /** Past transactions of this person with [category]. */
+    val count: Int,
+    /** Past transactions of this person the user classified. */
+    val total: Int,
+    val level: Level
+) {
+    enum class Level { STRONG, WEAK, NONE }
+
+    val label: String get() = category?.let { if (it.group == CashGroup.PURCHASE) it.group.label else it.label } ?: "Cần xác nhận"
+
+    val reason: String get() = when {
+        category == null -> "Chưa có lịch sử giao dịch"
+        count == total -> "$total giao dịch trước đều là ${label.lowercase()}"
+        else -> "$count/$total giao dịch trước là ${label.lowercase()}"
+    }
+}
+
+object CounterpartySuggester {
+    /** Share of past transactions needed for a strong suggestion. */
+    const val STRONG_SHARE = 0.8
+    const val STRONG_MIN = 2
+
+    /** [history]: (counterparty key, category the user chose) of transactions classified by hand. */
+    fun suggest(counterparty: String, type: TransactionType, history: List<Pair<String, CashCategory>>): CounterpartySuggestion {
+        val mine = history.filter { it.first == counterparty && it.second.allows(type) && it.second != CashCategory.UNCLASSIFIED }
+        if (mine.isEmpty()) return CounterpartySuggestion(counterparty, null, 0, 0, CounterpartySuggestion.Level.NONE)
+        val (top, n) = mine.groupingBy { it.second }.eachCount().maxWith(compareBy<Map.Entry<CashCategory, Int>> { it.value }.thenBy { -it.key.ordinal })
+            .let { it.key to it.value }
+        val strong = mine.size >= STRONG_MIN && n.toDouble() / mine.size >= STRONG_SHARE
+        return CounterpartySuggestion(counterparty, top, n, mine.size,
+            if (strong) CounterpartySuggestion.Level.STRONG else CounterpartySuggestion.Level.WEAK)
+    }
+}
+
+/** Sample data for the debug button "Tạo dữ liệu mẫu: chi phí kinh doanh" (this month = the 15 triệu sample table). */
+object ExpenseDemo {
+    data class Row(val category: CashCategory, val amount: Long, val monthsAgo: Int, val day: Int, val desc: String)
+
+    val rows = listOf(
+        Row(CashCategory.RENT, 5_000_000, 0, 1, "Tien thue mat bang thang nay"),
+        Row(CashCategory.PAYROLL, 3_000_000, 0, 5, "Tra luong nhan vien Lan"),
+        Row(CashCategory.PAYROLL, 3_000_000, 0, 5, "Tra luong nhan vien Hung"),
+        Row(CashCategory.UTILITIES, 1_400_000, 0, 8, "Thanh toan tien dien EVN"),
+        Row(CashCategory.UTILITIES, 600_000, 0, 9, "Thanh toan tien nuoc"),
+        Row(CashCategory.SHIPPING, 400_000, 0, 3, "Phi ship don hang"),
+        Row(CashCategory.SHIPPING, 600_000, 0, 12, "Cuoc van chuyen hang"),
+        Row(CashCategory.OTHER_EXPENSE, 1_000_000, 0, 10, "Sua tu lanh"),
+        Row(CashCategory.RENT, 5_000_000, 1, 1, "Tien thue mat bang"),
+        Row(CashCategory.PAYROLL, 6_000_000, 1, 5, "Tra luong nhan vien"),
+        Row(CashCategory.UTILITIES, 1_800_000, 1, 8, "Tien dien nuoc"),
+        Row(CashCategory.SHIPPING, 700_000, 1, 15, "Phi ship")
+    )
+}
+
+/** Sample data for the debug button "Tạo dữ liệu mẫu: chi tiêu cá nhân" (this month = the 10 triệu sample table). */
+object PersonalDemo {
+    val rows = listOf(
+        ExpenseDemo.Row(CashCategory.PERSONAL_SHOPPING, 2_500_000, 0, 6, "Mua quan ao"),
+        ExpenseDemo.Row(CashCategory.PERSONAL_SHOPPING, 1_500_000, 0, 14, "Mua do gia dung"),
+        ExpenseDemo.Row(CashCategory.PERSONAL_FOOD, 1_200_000, 0, 7, "An toi gia dinh"),
+        ExpenseDemo.Row(CashCategory.PERSONAL_FOOD, 1_800_000, 0, 15, "Di cho thang"),
+        ExpenseDemo.Row(CashCategory.FAMILY_TRANSFER, 2_000_000, 0, 10, "Gui tien cho bo me"),
+        ExpenseDemo.Row(CashCategory.PERSONAL_OTHER, 1_000_000, 0, 12, "Dong hoc phi tieng Anh"),
+        ExpenseDemo.Row(CashCategory.PERSONAL_SHOPPING, 3_000_000, 1, 8, "Mua sam"),
+        ExpenseDemo.Row(CashCategory.PERSONAL_FOOD, 2_500_000, 1, 12, "An uong"),
+        ExpenseDemo.Row(CashCategory.FAMILY_TRANSFER, 2_000_000, 1, 10, "Gui tien bo me")
+    )
+}
+
+/** Sample data for the debug button "Tạo dữ liệu mẫu: nhập hàng theo nhà cung cấp". */
+object SupplierDemo {
+    data class Sup(val name: String, val goods: String, val debtLimit: Long?)
+    /** [supplier] index into [suppliers]; [monthsAgo] 0 = this month. */
+    data class Pay(val supplier: Int, val amount: Long, val monthsAgo: Int, val day: Int, val desc: String)
+
+    val suppliers = listOf(
+        Sup("Đầu mối thịt bò", "Thịt bò", 20_000_000), Sup("Đầu mối rau củ", "Rau củ", null), Sup("Đầu mối gia vị", "Gia vị", null),
+        Sup("Đầu mối thực phẩm", "Thực phẩm khô", null), Sup("Đầu mối gạo", "Gạo", null), Sup("Đầu mối trứng", "Trứng", null),
+        Sup("Đầu mối nước đá", "Nước đá", null)
+    )
+
+    /** This month: 35 + 15 + 12 + 8 + 3 + 1.5 + 0.5 = 75 triệu (like the sample screen); last month for the comparison. */
+    val payments = listOf(
+        Pay(0, 20_000_000, 0, 2, "TT tien bo dot 1"), Pay(0, 15_000_000, 0, 9, "TT tien bo dot 2"),
+        Pay(1, 9_000_000, 0, 3, "tien rau tuan 1"), Pay(1, 6_000_000, 0, 10, "tien rau tuan 2"),
+        Pay(2, 12_000_000, 0, 5, "gia vi thang"), Pay(3, 8_000_000, 0, 6, "hang kho"),
+        Pay(4, 3_000_000, 0, 7, "gao"), Pay(5, 1_500_000, 0, 8, "trung"), Pay(6, 500_000, 0, 4, "da vien"),
+        Pay(0, 25_000_000, 1, 12, "TT tien bo"), Pay(1, 18_000_000, 1, 14, "tien rau"), Pay(2, 9_000_000, 1, 16, "gia vi"),
+        Pay(3, 8_000_000, 1, 18, "hang kho")
+    )
+
+    /** One open purchase order: Đầu mối thịt bò, 10 triệu, 6 triệu paid in two rounds. */
+    const val ORDER_TOTAL = 10_000_000L
+    val ORDER_PAID = listOf(2_000_000L, 4_000_000L)
+}
+
+/** Sample data for the debug button "Tạo dữ liệu mẫu: gợi ý thu chi" (money going out only). */
+object SuggestionDemo {
+    data class Row(val desc: String, val amount: Long, val at: Long, val manual: CashCategory?)
+
+    fun rows(t0: Long): List<Row> {
+        val day = 24 * 3600_000L
+        return buildList {
+            repeat(12) { i -> add(Row("NGUYEN VAN A ck lan ${i + 1}", 2_000_000L + i * 150_000, t0 - (i + 1) * day - 3_600_000, CashCategory.SUPPLIER_PAYMENT)) }
+            repeat(8) { i -> add(Row("TRAN VAN B ck dot ${i + 1}", 150_000L + i * 20_000, t0 - (i + 1) * day - 7_200_000, CashCategory.SHIPPING)) }
+            repeat(3) { i -> add(Row("PHAM THI D ck ngay ${i + 1}", 300_000L, t0 - (i + 2) * day, CashCategory.PERSONAL_SHOPPING)) }
+            repeat(2) { i -> add(Row("PHAM THI D ck so ${i + 1}", 1_200_000L, t0 - (i + 5) * day, CashCategory.SUPPLIER_PAYMENT)) }
+            add(Row("CK cho NGUYEN VAN A", 3_200_000L, t0 - 40 * 60_000, null))
+            add(Row("CK cho NGUYEN VAN A", 1_800_000L, t0 - 30 * 60_000, null))
+            add(Row("TRAN VAN B nhan tien", 450_000L, t0 - 20 * 60_000, null))
+            add(Row("PHAM THI D ck", 700_000L, t0 - 15 * 60_000, null))
+            add(Row("Chuyen khoan den LE THI C", 1_000_000L, t0 - 10 * 60_000, null))
+        }
+    }
+}
+
+// =============================================================== Quick classification (mobile gestures)
+
+object QuickClassify {
+    enum class Swipe { LEFT, RIGHT }
+
+    /** Share of the card width the finger must travel before a swipe counts. */
+    const val THRESHOLD = 0.35f
+
+    /** Swipe left = Nhập hàng, swipe right = Chi tiêu cá nhân. Only money going out. */
+    fun forSwipe(swipe: Swipe, type: TransactionType): CashCategory? = when {
+        type != TransactionType.DEBIT -> null
+        swipe == Swipe.LEFT -> CashCategory.SUPPLIER_PAYMENT
+        else -> CashCategory.PERSONAL_SHOPPING
+    }
+
+    /** Negative offset = finger moved to the left. */
+    fun swipeFrom(offsetPx: Float, widthPx: Float, threshold: Float = THRESHOLD): Swipe? = when {
+        widthPx <= 0f -> null
+        offsetPx <= -widthPx * threshold -> Swipe.LEFT
+        offsetPx >= widthPx * threshold -> Swipe.RIGHT
+        else -> null
+    }
+
+    /** Groups worth offering for a multi-selection: those valid for at least one selected transaction. */
+    fun groupsFor(types: Collection<TransactionType>): List<CashGroup> =
+        CashGroup.entries.filter { g -> types.any { CashCategory.defaultFor(g, it) != null } }
 }
 
 // =============================================================== Purchase orders

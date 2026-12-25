@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Speaker ring of the home hero card (from the design's inline SVG). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="112dp" android:height="112dp" android:viewportWidth="112" android:viewportHeight="112">
+    <path android:strokeColor="#59397BFF" android:strokeWidth="2"
+        android:pathData="M56,4a52,52 0,1 1,0 104a52,52 0,1 1,0 -104z" />
+    <path android:fillColor="#FF0B1220" android:strokeColor="#8029D9A0" android:strokeWidth="2"
+        android:pathData="M56,16a40,40 0,1 1,0 80a40,40 0,1 1,0 -80z" />
+    <path android:fillColor="#FFF4F7FC" android:pathData="M44,50V62H51L59,69V43L51,50H44Z" />
+    <path android:strokeColor="#FF29D9A0" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M64,50C66.5,52.2 67.5,54.2 67.5,56C67.5,57.8 66.5,59.8 64,62" />
+    <path android:strokeColor="#FF397BFF" android:strokeWidth="2.5" android:strokeLineCap="round"
+        android:pathData="M69,45.5C73,49 74.5,52.5 74.5,56C74.5,59.5 73,63 69,66.5" />
+</vector>

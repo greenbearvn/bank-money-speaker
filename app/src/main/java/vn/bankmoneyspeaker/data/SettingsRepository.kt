@@ -55,7 +55,8 @@ data class AppSettings(
     val darkStart: Int = 18 * 60,
     val darkEnd: Int = 6 * 60,
     /** Android 12+: lấy màu theo hình nền. */
-    val dynamicColor: Boolean = true,
+    /** Off = the app's design colours (default); on = colours from the wallpaper (Android 12+). */
+    val dynamicColor: Boolean = false,
     /** "Ting ting" trước khi đọc. */
     val chimeEnabled: Boolean = true,
     /** Phát im lặng ngắn trước khi đọc khi ra loa Bluetooth (loa hay mất tiếng đầu khi vừa thức dậy). */
@@ -124,7 +125,8 @@ class SettingsRepository(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DARK_START = intPreferencesKey("dark_start")
         val DARK_END = intPreferencesKey("dark_end")
-        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        // New key: the old "dynamic_color" was on by default; everyone starts with the design colours again.
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color_wallpaper")
         val CHIME = booleanPreferencesKey("chime_enabled")
         val TTS_VOICE = stringPreferencesKey("tts_voice")
         val BT_WAKE = booleanPreferencesKey("bluetooth_wake")

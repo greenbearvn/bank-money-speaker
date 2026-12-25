@@ -1,6 +1,35 @@
 package vn.bankmoneyspeaker.ui.cashflow
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import vn.bankmoneyspeaker.cashflow.QuickClassify
+import vn.bankmoneyspeaker.cashflow.Counterparty
+import vn.bankmoneyspeaker.cashflow.CounterpartySuggestion
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,10 +95,10 @@ import vn.bankmoneyspeaker.ui.theme.DebitColor
 /** Navigation inside Thu chi. */
 class CashFlowNav(val suppliers: () -> Unit, val purchases: () -> Unit, val purchase: (Long) -> Unit)
 
-private val WarnColor = Color(0xFFE65100)
+private val WarnColor: Color @Composable get() = MaterialTheme.colorScheme.tertiary
 
 @Composable
-private fun Messages(vm: CashFlowViewModel) {
+internal fun Messages(vm: CashFlowViewModel) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { vm.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
 }
@@ -104,7 +133,7 @@ private fun <T> Picker(label: String, items: List<T>, selected: T?, text: (T) ->
 }
 
 @Composable
-private fun groupColor(c: CashCategory) = when (c.group) {
+internal fun groupColor(c: CashCategory) = when (c.group) {
     CashGroup.REVENUE -> CreditColor
     CashGroup.PURCHASE -> Color(0xFF1565C0)
     CashGroup.EXPENSE -> Color(0xFF6A1B9A)
@@ -123,9 +152,30 @@ fun CashFlowScreen(vm: CashFlowViewModel, nav: CashFlowNav) {
     val txs by vm.monthTx.collectAsState()
     val suppliers by vm.suppliers.collectAsState()
     val rules by vm.rules.collectAsState()
+    val suggestionGroups by vm.suggestionGroups.collectAsState()
+    val suggestionsByTx by vm.suggestions.collectAsState()
     var filter by remember { mutableStateOf(0) } // 0 chưa phân loại, 1 tiền ra, 2 tiền vào, 3 tất cả
     var classifying by remember { mutableStateOf<TxWithClass?>(null) }
+    var viewing by remember { mutableStateOf<TxWithClass?>(null) }
+    val selected = remember { mutableStateListOf<Long>() }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val names = suppliers.associate { it.id to it.name }
+    BackHandler(enabled = selected.isNotEmpty()) { selected.clear() }
+
+    fun quick(ids: List<Long>, label: String, pick: (TransactionType) -> CashCategory?) {
+        vm.quick(ids, label, pick) { r ->
+            val msg = "Đã xếp ${r.applied} giao dịch vào $label" + if (r.skipped > 0) " (bỏ qua ${r.skipped} không hợp lệ)" else ""
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                if (r.applied > 0 && snackbar.showSnackbar(msg, actionLabel = "Hoàn tác", withDismissAction = true, duration = SnackbarDuration.Short) ==
+                    SnackbarResult.ActionPerformed
+                ) vm.run("Đã hoàn tác") { vm.repo.undoQuick(r) }
+                else if (r.applied == 0) snackbar.showSnackbar(msg, withDismissAction = true)
+            }
+        }
+    }
 
     val shown = when (filter) {
         0 -> txs.filter { it.category == CashCategory.UNCLASSIFIED }
@@ -134,7 +184,11 @@ fun CashFlowScreen(vm: CashFlowViewModel, nav: CashFlowNav) {
         else -> txs
     }
 
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (selected.isNotEmpty()) 160.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 TextButton(onClick = vm::prevMonth) { Text("‹ Trước") }
@@ -163,6 +217,20 @@ fun CashFlowScreen(vm: CashFlowViewModel, nav: CashFlowNav) {
                 OutlinedButton(onClick = nav.purchases, modifier = Modifier.weight(1f)) { Text("Đơn nhập hàng") }
             }
         }
+        if (suggestionGroups.isNotEmpty()) item {
+            SectionCard("Gợi ý phân loại") {
+                Text("Dựa trên các giao dịch trước với cùng người. Chỉ là gợi ý: bấm Xác nhận mới lưu.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                suggestionGroups.forEachIndexed { i, g ->
+                    if (i > 0) HorizontalDivider()
+                    SuggestionRow(g,
+                        onConfirm = { cat ->
+                            quick(g.txs.map { it.tx.id }, g.suggestion.label) { type -> cat.takeIf { it.allows(type) } }
+                        },
+                        onOther = { classifying = g.txs.first() })
+                }
+            }
+        }
         item {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Chưa phân loại (${summary.unclassifiedCount})", "Tiền ra", "Tiền vào", "Tất cả").forEachIndexed { i, l ->
@@ -174,7 +242,25 @@ fun CashFlowScreen(vm: CashFlowViewModel, nav: CashFlowNav) {
             Text(if (filter == 0) "Không có giao dịch nào chờ phân loại trong tháng." else "Không có giao dịch.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        items(shown, key = { it.tx.id }) { t -> TxCard(t, names) { classifying = t } }
+        if (shown.any { it.tx.type == TransactionType.DEBIT }) item {
+            Text("Vuốt trái: Nhập hàng · Vuốt phải: Chi tiêu cá nhân · Nhấn giữ: chọn nhiều · Chạm: xem chi tiết",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(shown, key = { it.tx.id }) { t ->
+            val isSelected = t.tx.id in selected
+            SwipeTxCard(
+                t, names, suggestion = suggestionsByTx[t.tx.id], selected = isSelected, selectionMode = selected.isNotEmpty(),
+                onTap = { if (selected.isNotEmpty()) { if (isSelected) selected.remove(t.tx.id) else selected.add(t.tx.id) } else viewing = t },
+                onLongPress = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (!isSelected) selected.add(t.tx.id)
+                },
+                onSwipe = { sw ->
+                    val cat = QuickClassify.forSwipe(sw, t.tx.type)
+                    if (cat != null) quick(listOf(t.tx.id), cat.group.label) { QuickClassify.forSwipe(sw, it) }
+                }
+            )
+        }
         if (rules.isNotEmpty()) item {
             SectionCard("Quy tắc đã ghi nhớ") {
                 rules.forEach { r ->
@@ -189,7 +275,137 @@ fun CashFlowScreen(vm: CashFlowViewModel, nav: CashFlowNav) {
             }
         }
     }
-    classifying?.let { t -> ClassifyDialog(vm, t, onDismiss = { classifying = null }) }
+    if (selected.isNotEmpty()) SelectionBar(
+        modifier = Modifier.align(Alignment.BottomCenter),
+        count = selected.size,
+        groups = QuickClassify.groupsFor(txs.filter { it.tx.id in selected }.map { it.tx.type }),
+        onAll = { shown.forEach { if (it.tx.id !in selected) selected.add(it.tx.id) } },
+        onClear = { selected.clear() },
+        onGroup = { g ->
+            val ids = selected.toList()
+            selected.clear()
+            quick(ids, g.label) { CashCategory.defaultFor(g, it) }
+        }
+    )
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = if (selected.isNotEmpty()) 150.dp else 8.dp))
+    }
+    viewing?.let { t ->
+        TxDetailDialog(vm, t, names, onDismiss = { viewing = null }, onClassify = { viewing = null; classifying = t })
+    }
+    classifying?.let { t -> ClassifyDialog(vm, t, suggestion = suggestionsByTx[t.tx.id], onDismiss = { classifying = null }) }
+}
+
+@Composable
+private fun SuggestionRow(g: SuggestionGroup, onConfirm: (CashCategory) -> Unit, onOther: () -> Unit) {
+    val s = g.suggestion
+    val cat = s.category
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(Counterparty.display(s.counterparty), Modifier.weight(1f), fontWeight = FontWeight.Bold)
+            Text(s.label, fontWeight = FontWeight.SemiBold, color = if (cat == null) WarnColor else groupColor(cat))
+        }
+        Text(s.reason + if (s.level == CounterpartySuggestion.Level.WEAK) " · chưa chắc chắn" else "",
+            style = MaterialTheme.typography.bodySmall)
+        Text("${g.txs.size} giao dịch đang chờ · ${Format.signedMoney(g.total, g.txs.first().tx.type)}",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (cat != null) Button(onClick = { onConfirm(cat) }) {
+                Text("Xác nhận" + if (g.txs.size > 1) " (${g.txs.size})" else "")
+            }
+            if (cat != null) TextButton(onClick = onOther) { Text("Chọn loại khác") }
+            else OutlinedButton(onClick = onOther) { Text("Phân loại") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectionBar(
+    modifier: Modifier, count: Int, groups: List<CashGroup>, onAll: () -> Unit, onClear: () -> Unit, onGroup: (CashGroup) -> Unit
+) {
+    Surface(modifier.fillMaxWidth(), tonalElevation = 6.dp, shadowElevation = 8.dp) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Đã chọn $count giao dịch", Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                TextButton(onClick = onAll) { Text("Chọn hết") }
+                TextButton(onClick = onClear) { Text("Bỏ chọn") }
+            }
+            Text("Xếp tất cả vào:", style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                groups.forEach { g -> Button(onClick = { onGroup(g) }) { Text(g.label) } }
+            }
+        }
+    }
+}
+
+/** Card with swipe left (Nhập hàng) / right (Chi tiêu cá nhân), long press to select, tap for details. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SwipeTxCard(
+    t: TxWithClass, names: Map<Long, String>, suggestion: CounterpartySuggestion?, selected: Boolean, selectionMode: Boolean,
+    onTap: () -> Unit, onLongPress: () -> Unit, onSwipe: (QuickClassify.Swipe) -> Unit
+) {
+    val canSwipe = t.tx.type == TransactionType.DEBIT && !selectionMode
+    var dx by remember { mutableFloatStateOf(0f) }
+    var width by remember { mutableFloatStateOf(0f) }
+    var armed by remember { mutableStateOf<QuickClassify.Swipe?>(null) }
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val leftCat = QuickClassify.forSwipe(QuickClassify.Swipe.LEFT, t.tx.type)
+    val rightCat = QuickClassify.forSwipe(QuickClassify.Swipe.RIGHT, t.tx.type)
+
+    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat() }) {
+        if (dx != 0f) {
+            val left = dx < 0
+            val cat = if (left) leftCat else rightCat
+            Box(
+                Modifier.matchParentSize().background(
+                    if (cat != null) groupColor(cat).copy(alpha = if (armed != null) 1f else 0.6f) else Color.Gray,
+                    RoundedCornerShape(12.dp)
+                ).padding(horizontal = 20.dp),
+                contentAlignment = if (left) Alignment.CenterEnd else Alignment.CenterStart
+            ) {
+                Text(if (left) "Nhập hàng ←" else "→ Chi tiêu cá nhân", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+        Card(
+            Modifier.fillMaxWidth()
+                .offset { IntOffset(dx.roundToInt(), 0) }
+                .pointerInput(canSwipe) {
+                    if (!canSwipe) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            val sw = QuickClassify.swipeFrom(dx, width)
+                            if (sw != null) onSwipe(sw)
+                            armed = null
+                            scope.launch { animate(dx, 0f) { v, _ -> dx = v } }
+                        },
+                        onDragCancel = { armed = null; scope.launch { animate(dx, 0f) { v, _ -> dx = v } } }
+                    ) { change, amount ->
+                        change.consume()
+                        dx = (dx + amount).coerceIn(-width, width)
+                        val now = QuickClassify.swipeFrom(dx, width)
+                        if (now != armed) {
+                            armed = now
+                            if (now != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                }
+                .combinedClickable(onClick = onTap, onLongClick = onLongPress)
+                .semantics {
+                    if (canSwipe) customActions = listOf(
+                        CustomAccessibilityAction("Xếp vào Nhập hàng") { onSwipe(QuickClassify.Swipe.LEFT); true },
+                        CustomAccessibilityAction("Xếp vào Chi tiêu cá nhân") { onSwipe(QuickClassify.Swipe.RIGHT); true }
+                    )
+                },
+            colors = if (selected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectionMode) Checkbox(selected, onCheckedChange = { onTap() })
+                Box(Modifier.weight(1f)) { TxCardContent(t, names, suggestion) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -208,10 +424,10 @@ private fun SummaryLine(row: SummaryRow, total: Long) {
 }
 
 @Composable
-private fun TxCard(t: TxWithClass, names: Map<Long, String>, onClick: () -> Unit) {
+private fun TxCardContent(t: TxWithClass, names: Map<Long, String>, suggestion: CounterpartySuggestion? = null) {
     val cat = t.category
     val method = ClassifyMethod.of(t.cfMethod)
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    run {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(Format.signedMoney(t.tx.amount, t.tx.type), Modifier.weight(1f), fontWeight = FontWeight.Bold,
@@ -226,23 +442,74 @@ private fun TxCard(t: TxWithClass, names: Map<Long, String>, onClick: () -> Unit
             if (cat != CashCategory.UNCLASSIFIED && method != ClassifyMethod.MANUAL && method != ClassifyMethod.NONE) {
                 Text("Tự động: ${method.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (cat == CashCategory.UNCLASSIFIED) Text("Nhấn để phân loại", style = MaterialTheme.typography.bodySmall, color = WarnColor)
+            if (cat == CashCategory.UNCLASSIFIED) Text("Chưa phân loại", style = MaterialTheme.typography.bodySmall, color = WarnColor)
+            if (cat == CashCategory.UNCLASSIFIED && suggestion != null) Text(
+                "Gợi ý: ${suggestion.label} · ${suggestion.reason}",
+                style = MaterialTheme.typography.bodySmall,
+                color = suggestion.category?.let { groupColor(it) } ?: WarnColor
+            )
         }
     }
+}
+
+// ================================================================== Detail
+
+@Composable
+internal fun TxDetailDialog(vm: CashFlowViewModel, t: TxWithClass, names: Map<Long, String>, onDismiss: () -> Unit, onClassify: () -> Unit) {
+    val purchases by vm.purchases.collectAsState()
+    val paid = purchases.flatMap { p -> p.payments.filter { it.transactionId == t.tx.id }.map { p.order.code to it.amount } }
+    val method = ClassifyMethod.of(t.cfMethod)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Chi tiết giao dịch") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(Format.signedMoney(t.tx.amount, t.tx.type), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall,
+                    color = if (t.tx.type == TransactionType.CREDIT) CreditColor else DebitColor)
+                Line("Thời gian", Format.dateTime(t.tx.receivedAt))
+                Line("Ngân hàng", vn.bankmoneyspeaker.parser.BankCatalog.displayName(t.tx.bankId))
+                t.tx.accountMasked?.let { Line("Tài khoản", it) }
+                t.tx.balanceAfter?.let { Line("Số dư sau GD", Format.money(it)) }
+                t.tx.transactionId?.let { Line("Mã GD", it) }
+                Text("Nội dung: " + (t.tx.description ?: "(ngân hàng không gửi nội dung)"), style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Line("Phân loại", t.category.label, groupColor(t.category))
+                t.cfSupplierId?.let { names[it] }?.let { Line("Nhà cung cấp", it) }
+                if (method != ClassifyMethod.NONE) Text(
+                    if (method == ClassifyMethod.MANUAL) "Do bạn chọn" else "Tự động: ${method.label}" + (t.cfDetail?.let { " ($it)" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (paid.isNotEmpty()) {
+                    Text("Đã trừ công nợ:", fontWeight = FontWeight.SemiBold)
+                    paid.forEach { (code, amount) -> Line(code, Format.money(amount)) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClassify) { Text(if (t.category == CashCategory.UNCLASSIFIED) "Phân loại" else "Đổi loại") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Đóng") } }
+    )
 }
 
 // ================================================================== Classify
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ClassifyDialog(vm: CashFlowViewModel, t: TxWithClass, onDismiss: () -> Unit) {
+fun ClassifyDialog(
+    vm: CashFlowViewModel, t: TxWithClass, suggestion: CounterpartySuggestion? = null,
+    /** Pre-selected category (e.g. "Liên kết nhà cung cấp" opens on Nhập hàng); the user still taps Lưu. */
+    preset: CashCategory? = null,
+    onDismiss: () -> Unit
+) {
     val suppliers by vm.suppliers.collectAsState()
     val purchases by vm.purchases.collectAsState()
     val allocated by vm.allocatedByTx.collectAsState()
     val choices = CashCategory.choicesFor(t.tx.type)
     val groups = choices.map { it.group }.distinct()
-    val current = t.category.takeIf { it != CashCategory.UNCLASSIFIED }
-    var group by remember { mutableStateOf(current?.group ?: groups.first()) }
+    // Current choice, else the counterparty suggestion pre-selected (the user still taps Lưu to confirm).
+    val current = t.category.takeIf { it != CashCategory.UNCLASSIFIED } ?: preset?.takeIf { it.allows(t.tx.type) }
+        ?: suggestion?.category?.takeIf { it.allows(t.tx.type) }
+    // Nothing is highlighted until the user taps: one tap on a group already picks a category.
+    var group by remember { mutableStateOf(current?.group) }
     var category by remember { mutableStateOf(current) }
     var supplier by remember { mutableStateOf(suppliers.firstOrNull { it.id == t.cfSupplierId }) }
     var rememberRule by remember { mutableStateOf(false) }
@@ -256,6 +523,11 @@ fun ClassifyDialog(vm: CashFlowViewModel, t: TxWithClass, onDismiss: () -> Unit)
         title = { Text("Phân loại giao dịch") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (suggestion != null && t.category == CashCategory.UNCLASSIFIED) Text(
+                    "${Counterparty.display(suggestion.counterparty)}: ${suggestion.reason}" +
+                        if (suggestion.category != null) ". Đã chọn sẵn ${suggestion.label}, bấm Lưu để xác nhận." else "",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary
+                )
                 Text(Format.signedMoney(t.tx.amount, t.tx.type), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge,
                     color = if (t.tx.type == TransactionType.CREDIT) CreditColor else DebitColor)
                 Text(Format.dateTime(t.tx.receivedAt), style = MaterialTheme.typography.bodySmall)
@@ -263,12 +535,17 @@ fun ClassifyDialog(vm: CashFlowViewModel, t: TxWithClass, onDismiss: () -> Unit)
                 HorizontalDivider()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     groups.forEach { g ->
-                        FilterChip(selected = group == g, onClick = { group = g; if (category?.group != g) category = null },
-                            label = { Text(g.label) })
+                        FilterChip(selected = group == g, onClick = {
+                            group = g
+                            if (category?.group != g) category = CashCategory.defaultFor(g, t.tx.type)
+                        }, label = { Text(g.label) })
                     }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    choices.filter { it.group == group }.forEach { c ->
+                val sub = choices.filter { it.group == group }
+                if (sub.size > 1) Text("Chi tiết (tuỳ chọn)", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (sub.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sub.forEach { c ->
                         FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })
                     }
                 }

@@ -92,7 +92,9 @@ class PosNav(
     val audit: () -> Unit,
     val back: () -> Unit,
     /** Thu chi (docs/CASHFLOW_DESIGN.md). */
-    val cashFlow: () -> Unit = {}
+    val cashFlow: () -> Unit = {},
+    /** Báo cáo (docs/REPORTS_DESIGN.md), owner only. */
+    val reports: () -> Unit = {}
 )
 
 @Composable
@@ -116,7 +118,7 @@ private fun StatusChip(text: String, color: Color) {
 private fun orderColor(s: OrderStatus) = when (s) {
     OrderStatus.PAID -> CreditColor
     OrderStatus.PENDING -> Color(0xFF6D7A85)
-    OrderStatus.MANUAL_REVIEW -> Color(0xFFE08A00)
+    OrderStatus.MANUAL_REVIEW -> Color(0xFFF59E0B)
     OrderStatus.CANCELLED -> Color(0xFF9AA4AD)
 }
 
@@ -125,7 +127,7 @@ private fun txColor(s: TxStatus) = when (s) {
     TxStatus.AUTO_PAID, TxStatus.RESOLVED_PAID -> CreditColor
     TxStatus.REJECTED -> Color(0xFF6D7A85)
     TxStatus.UNMATCHED -> DebitColor
-    TxStatus.UNDERPAID, TxStatus.MANUAL_REVIEW -> Color(0xFFE08A00)
+    TxStatus.UNDERPAID, TxStatus.MANUAL_REVIEW -> Color(0xFFF59E0B)
 }
 
 private val PosTransactionEntity.reasonEnum get() = enumOr(TxReason.entries.toTypedArray(), reason, TxReason.NO_REFERENCE)
@@ -233,24 +235,36 @@ private fun PosHomeScreen(vm: PosViewModel, user: PosUserEntity, nav: PosNav) {
         if (role == Role.OWNER) {
             item {
                 Card(Modifier.fillMaxWidth().clickable(onClick = nav.exceptions),
-                    colors = CardDefaults.cardColors(containerColor = if (exceptions.isNotEmpty()) Color(0xFFFFE0B2) else MaterialTheme.colorScheme.surfaceVariant)) {
+                    colors = CardDefaults.cardColors(containerColor = if (exceptions.isNotEmpty()) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Giao dịch cần xử lý", Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = Color.Black)
-                        Text("${exceptions.size}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.Black)
+                        Text("Giao dịch cần xử lý", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text("${exceptions.size}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (Rbac.can(role, Permission.VIEW_REPORTS)) item {
+                Card(Modifier.fillMaxWidth().clickable(onClick = nav.reports),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Báo cáo", fontWeight = FontWeight.SemiBold)
+                            Text("Tổng quan dòng tiền tháng: tiền vào, tiền ra, cơ cấu chi", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("›", style = MaterialTheme.typography.headlineSmall)
                     }
                 }
             }
             item {
                 val unclassified by vm.unclassifiedCashFlow.collectAsState()
                 Card(Modifier.fillMaxWidth().clickable(onClick = nav.cashFlow),
-                    colors = CardDefaults.cardColors(containerColor = if (unclassified > 0) Color(0xFFFFF3E0) else MaterialTheme.colorScheme.surfaceVariant)) {
+                    colors = CardDefaults.cardColors(containerColor = if (unclassified > 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Thu chi", fontWeight = FontWeight.SemiBold, color = if (unclassified > 0) Color.Black else Color.Unspecified)
+                            Text("Thu chi", fontWeight = FontWeight.SemiBold)
                             Text(if (unclassified > 0) "$unclassified giao dịch chưa phân loại" else "Nhập hàng, chi phí, công nợ nhà cung cấp",
-                                style = MaterialTheme.typography.bodySmall, color = if (unclassified > 0) Color.Black else Color.Unspecified)
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        Text("›", style = MaterialTheme.typography.headlineSmall, color = if (unclassified > 0) Color.Black else Color.Unspecified)
+                        Text("›", style = MaterialTheme.typography.headlineSmall)
                     }
                 }
             }
@@ -374,7 +388,7 @@ fun PosSessionScreen(vm: PosViewModel, sessionId: Long, nav: PosNav) {
                 else "Phiên đã đóng nhưng còn ${leftovers.size} đơn có QR đang chờ thanh toán. Nếu khách đã chuyển khoản (đã kiểm tra trong app ngân hàng) " +
                     "hãy chọn \"Đã chuyển khoản\"; nếu QR sinh thừa, không ai chuyển thì chọn \"Xoá đơn (QR thừa)\".",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (leftovers.isEmpty()) MaterialTheme.colorScheme.onSurface else Color(0xFFE08A00)
+                color = if (leftovers.isEmpty()) MaterialTheme.colorScheme.onSurface else Color(0xFFF59E0B)
             )
         }
         items(orders, key = { it.id }) { o ->
@@ -896,7 +910,7 @@ object PosAuditLabels {
         "DISABLE_BANK_ACCOUNT" to "Ngừng dùng tài khoản", "OPEN_SESSION" to "Mở phiên", "CLOSE_SESSION" to "Đóng phiên",
         "CREATE_ORDER" to "Tạo đơn", "GENERATE_QR" to "Sinh QR", "AUTO_RECONCILE" to "Đối soát tự động",
         "CONFIRM_PAID" to "Xác nhận đã thanh toán", "REJECT" to "Từ chối xác nhận", "LINK_TRANSACTION" to "Liên kết giao dịch",
-        "CF_CLASSIFY" to "Phân loại thu chi", "CF_AUTO_ALLOCATE" to "Tự trừ công nợ theo mã đơn", "CF_DELETE_RULE" to "Xoá quy tắc phân loại",
+        "CF_CLASSIFY" to "Phân loại thu chi", "CF_QUICK_CLASSIFY" to "Phân loại nhanh", "CF_UNDO_CLASSIFY" to "Hoàn tác phân loại", "CF_AUTO_ALLOCATE" to "Tự trừ công nợ theo mã đơn", "CF_DELETE_RULE" to "Xoá quy tắc phân loại", "CF_APPLY_RULES" to "Áp dụng quy tắc tự động",
         "CF_ADD_SUPPLIER" to "Thêm nhà cung cấp", "CF_EDIT_SUPPLIER" to "Sửa nhà cung cấp", "CF_ENABLE_SUPPLIER" to "Dùng lại nhà cung cấp",
         "CF_DISABLE_SUPPLIER" to "Ngưng nhà cung cấp", "CF_CREATE_PURCHASE" to "Tạo đơn nhập hàng", "CF_CANCEL_PURCHASE" to "Huỷ đơn nhập hàng",
         "CF_ADD_PAYMENT" to "Thanh toán đơn nhập", "CF_DELETE_PAYMENT" to "Xoá thanh toán đơn nhập"

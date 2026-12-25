@@ -1,5 +1,6 @@
 package vn.bankmoneyspeaker.ui.test
 
+import vn.bankmoneyspeaker.core.TransactionType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,9 @@ fun TestScreen(vm: TestViewModel = viewModel()) {
         )
         Button(onClick = vm::runTest, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.test_run)) }
 
+        if (vn.bankmoneyspeaker.BuildConfig.DEBUG) SimulateCard(vm, state.simMessage,
+            banks.firstOrNull { it.id == state.bankId }?.displayName ?: settings?.selectedBanks?.firstOrNull()?.displayName)
+
         state.result?.let { r ->
             SectionCard(stringResource(R.string.test_result)) {
                 StatusRow("Trạng thái phân tích", r.status.name, r.status.name == "OK")
@@ -120,3 +124,55 @@ fun TestScreen(vm: TestViewModel = viewModel()) {
         }
     }
 }
+
+/** Debug only: fake a transfer so it shows up in History (and goes through speech, POS, cash flow). */
+@Composable
+private fun SimulateCard(vm: TestViewModel, message: String?, bankName: String?) {
+    var credit by remember { mutableStateOf(true) }
+    var amount by remember { mutableStateOf("500000") }
+    var nd by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    SectionCard("Giả lập giao dịch (ghi vào Lịch sử)") {
+        Text("Chỉ có ở bản debug. Giao dịch đi qua đúng luồng thật: đọc loa, chống trùng, đối soát QR bán hàng, phân loại thu chi. " +
+            "Lịch sử gắn nhãn [Giả lập].", style = MaterialTheme.typography.bodySmall)
+        Text("Ngân hàng: ${bankName ?: "—"} (đổi ở nút chọn ngân hàng phía trên)", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.FilterChip(selected = credit, onClick = { credit = true }, label = { Text("Tiền vào (+)") })
+            androidx.compose.material3.FilterChip(selected = !credit, onClick = { credit = false }, label = { Text("Tiền ra (−)") })
+        }
+        OutlinedTextField(
+            amount, { v -> amount = v.filter(Char::isDigit).take(12) }, label = { Text("Số tiền (VND)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+            supportingText = { amount.toLongOrNull()?.let { Text(Format.money(it)) } }
+        )
+        OutlinedTextField(nd, { nd = it }, label = { Text("Nội dung chuyển khoản (VD mã đơn BMS201226S1D3)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(50_000L, 200_000L, 1_500_000L).forEach { v ->
+                OutlinedButton(onClick = { amount = v.toString() }) { Text(Format.money(v)) }
+            }
+        }
+        Button(
+            enabled = (amount.toLongOrNull() ?: 0) > 0,
+            onClick = { vm.simulate(if (credit) TransactionType.CREDIT else TransactionType.DEBIT, amount.toLong(), nd) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Tạo giao dịch giả lập") }
+        OutlinedButton(onClick = vm::seedSuggestionDemo, modifier = Modifier.fillMaxWidth()) { Text("Tạo dữ liệu mẫu: gợi ý thu chi") }
+        OutlinedButton(onClick = vm::seedSupplierDemo, modifier = Modifier.fillMaxWidth()) { Text("Tạo dữ liệu mẫu: nhập hàng theo nhà cung cấp") }
+        OutlinedButton(onClick = vm::seedExpenseDemo, modifier = Modifier.fillMaxWidth()) { Text("Tạo dữ liệu mẫu: chi phí kinh doanh") }
+        OutlinedButton(onClick = vm::seedPersonalDemo, modifier = Modifier.fillMaxWidth()) { Text("Tạo dữ liệu mẫu: chi tiêu cá nhân") }
+        Text("Tạo lịch sử chuyển tiền cho Nguyen Van A (nhập hàng), Tran Van B (vận chuyển), Pham Thi D (lẫn lộn), Le Thi C (chưa có) " +
+            "và 5 giao dịch đang chờ phân loại. Không đọc loa.", style = MaterialTheme.typography.bodySmall)
+        message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        androidx.compose.material3.TextButton(onClick = { confirmDelete = true }) { Text("Xoá tất cả giao dịch giả lập") }
+    }
+    if (confirmDelete) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Xoá giao dịch giả lập?") },
+        text = { Text("Chỉ xoá các giao dịch có nhãn [Giả lập] trong Lịch sử. Giao dịch thật giữ nguyên.") },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false; vm.deleteSimulated() }) { Text("Xoá") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Huỷ") } }
+    )
+}
+

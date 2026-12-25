@@ -50,6 +50,19 @@ class CashFlowRepository(
     val purchases: Flow<List<PurchaseOrderEntity>> = dao.observePurchases()
     val payments: Flow<List<PurchasePaymentEntity>> = dao.observePayments()
     val unclassifiedCount: Flow<Int> = dao.observeUnclassifiedCount()
+    val manualHistory = dao.observeManualHistory()
+    val unclassified = dao.observeUnclassified()
+
+    /** "Áp dụng quy tắc tự động": re-runs supplier accounts, codes, keywords and history; returns how many got a category. */
+    suspend fun applyRules(): Int {
+        owner()
+        val before = dao.unclassifiedCountNow()
+        reclassifyAuto()
+        val classified = (before - dao.unclassifiedCountNow()).coerceAtLeast(0)
+        pos.recordAudit("CF_APPLY_RULES", "Áp dụng quy tắc tự động: $classified giao dịch được phân loại")
+        return classified
+    }
+    val purchaseTransfers = dao.observePurchaseTransfers()
     fun month(from: Long, to: Long): Flow<List<TxWithClass>> = dao.observeMonth(from, to)
     fun recentDebits(limit: Int = 300): Flow<List<TxWithClass>> = dao.observeRecentDebits(limit)
 
@@ -152,6 +165,176 @@ class CashFlowRepository(
             }
         }
         if (rememberKeyword != null) reclassifyAuto()
+    }
+
+    /** What a quick action changed, so it can be undone. */
+    data class QuickResult(val applied: Int, val skipped: Int, val previous: List<Pair<Long, CashClassificationEntity?>>)
+
+    /**
+     * Swipe / multi-select: one category per transaction from [pick] (null = not allowed for that transaction, skipped).
+     * A supplier already attached is kept when the new category is still a purchase.
+     */
+    suspend fun quickClassify(txIds: List<Long>, label: String, pick: (TransactionType) -> CashCategory?): QuickResult {
+        owner()
+        return lock.withLock {
+            db.withTransaction {
+                val previous = mutableListOf<Pair<Long, CashClassificationEntity?>>()
+                var skipped = 0
+                for (id in txIds.distinct()) {
+                    val tx = dao.transaction(id)
+                    val cat = tx?.let { pick(it.type) }
+                    if (tx == null || cat == null || !cat.allows(tx.type)) { skipped++; continue }
+                    val old = dao.classification(id)
+                    previous += id to old
+                    val sup = old?.supplierId?.takeIf { cat.isPurchase && CashCategory.of(old.category).isPurchase }
+                    dao.upsertClassification(CashClassificationEntity(id, cat.name, sup, ClassifyMethod.MANUAL.name, null, now()))
+                }
+                if (previous.isNotEmpty()) pos.recordAudit("CF_QUICK_CLASSIFY", "${previous.size} giao dịch → $label",
+                    previous.singleOrNull()?.first)
+                QuickResult(previous.size, skipped, previous)
+            }
+        }
+    }
+
+    /** Undo of [quickClassify]: puts back exactly what was there before. */
+    suspend fun undoQuick(result: QuickResult) {
+        owner()
+        lock.withLock {
+            db.withTransaction {
+                result.previous.forEach { (id, old) -> if (old != null) dao.upsertClassification(old) else dao.deleteClassification(id) }
+                pos.recordAudit("CF_UNDO_CLASSIFY", "Hoàn tác ${result.previous.size} giao dịch", result.previous.singleOrNull()?.first)
+            }
+        }
+        if (result.previous.any { it.second == null }) reclassifyAuto()
+    }
+
+    /**
+     * Debug only (Kiểm thử): sample history so "Gợi ý phân loại" can be seen:
+     * Nguyen Van A 12 x nhập hàng, Tran Van B 8 x vận chuyển, Pham Thi D mixed, Le Thi C no history,
+     * then one waiting transfer for each. Removed with "Xoá tất cả giao dịch giả lập" (note "[Giả lập]").
+     */
+    suspend fun seedSuggestionDemo(): Int {
+        if (!vn.bankmoneyspeaker.BuildConfig.DEBUG) throw CashFlowError("Chỉ có ở bản debug")
+        val t0 = now()
+        val txDao = db.transactionDao()
+        val rows = vn.bankmoneyspeaker.cashflow.SuggestionDemo.rows(t0)
+        return lock.withLock {
+            db.withTransaction {
+                val waiting = mutableListOf<TransactionEntity>()
+                rows.forEachIndexed { i, r ->
+                    val e = TransactionEntity(
+                        bankId = "vietcombank", transactionId = "DEMO$t0$i", accountMasked = "0011xxx999", amount = r.amount,
+                        transactionType = TransactionType.DEBIT.name, description = r.desc, source = "NOTIFICATION",
+                        receivedAt = r.at, transactionTime = r.at, deduplicationKey = null,
+                        speechStatus = vn.bankmoneyspeaker.core.SpeechStatus.SKIPPED_DEBIT.name,
+                        duplicateStatus = vn.bankmoneyspeaker.core.DuplicateStatus.UNIQUE.name,
+                        uniqueTxKey = "demo:$t0:$i",
+                        note = vn.bankmoneyspeaker.domain.TransactionProcessor.SIMULATED_LABEL + " Dữ liệu mẫu gợi ý thu chi"
+                    )
+                    val id = txDao.insert(e)
+                    if (r.manual != null) dao.upsertClassification(
+                        CashClassificationEntity(id, r.manual.name, null, ClassifyMethod.MANUAL.name, null, r.at))
+                    else waiting += e.copy(id = id)
+                }
+                val ctx = context()
+                waiting.forEach { classifyFirstTime(it, ctx) }
+                rows.size
+            }
+        }
+    }
+
+    /**
+     * Debug only: suppliers, Nhập hàng transfers this month and last month, one open purchase order, so
+     * "Báo cáo › Nhập hàng theo nhà cung cấp" can be seen. Days after today are moved to today.
+     * Removed with "Xoá tất cả giao dịch giả lập".
+     */
+    suspend fun seedSupplierDemo(): Int {
+        if (!vn.bankmoneyspeaker.BuildConfig.DEBUG) throw CashFlowError("Chỉ có ở bản debug")
+        val t0 = now()
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val label = vn.bankmoneyspeaker.domain.TransactionProcessor.SIMULATED_LABEL
+        val txDao = db.transactionDao()
+        return lock.withLock {
+            db.withTransaction {
+                val ids = vn.bankmoneyspeaker.cashflow.SupplierDemo.suppliers.map { s ->
+                    dao.insertSupplier(SupplierEntity(name = s.name, goodsGroup = s.goods, debtLimit = s.debtLimit,
+                        note = "$label Dữ liệu mẫu", createdAt = t0))
+                }
+                var firstTx: Long? = null
+                vn.bankmoneyspeaker.cashflow.SupplierDemo.payments.forEachIndexed { i, p ->
+                    val month = today.minusMonths(p.monthsAgo.toLong())
+                    var day = month.withDayOfMonth(minOf(p.day, month.lengthOfMonth()))
+                    if (day.isAfter(today)) day = today
+                    val at = day.atTime(9 + i % 8, 15).atZone(zone).toInstant().toEpochMilli().coerceAtMost(t0)
+                    val id = txDao.insert(TransactionEntity(
+                        bankId = "vietcombank", transactionId = "DEMOSUP$t0$i", accountMasked = "0011xxx999", amount = p.amount,
+                        transactionType = TransactionType.DEBIT.name, description = p.desc, source = "NOTIFICATION",
+                        receivedAt = at, transactionTime = at, deduplicationKey = null,
+                        speechStatus = vn.bankmoneyspeaker.core.SpeechStatus.SKIPPED_DEBIT.name,
+                        duplicateStatus = vn.bankmoneyspeaker.core.DuplicateStatus.UNIQUE.name,
+                        uniqueTxKey = "demosup:$t0:$i", note = "$label Dữ liệu mẫu nhập hàng"
+                    ))
+                    if (firstTx == null) firstTx = id
+                    dao.upsertClassification(CashClassificationEntity(id, CashCategory.SUPPLIER_PAYMENT.name, ids[p.supplier],
+                        ClassifyMethod.MANUAL.name, null, at))
+                }
+                val orderId = dao.insertPurchase(PurchaseOrderEntity(code = PurchaseCodes.next(dao.purchaseCodes()), supplierId = ids[0],
+                    total = vn.bankmoneyspeaker.cashflow.SupplierDemo.ORDER_TOTAL, note = "$label Dữ liệu mẫu",
+                    orderDate = t0 - 5 * 86_400_000L, createdAt = t0))
+                vn.bankmoneyspeaker.cashflow.SupplierDemo.ORDER_PAID.forEachIndexed { i, a ->
+                    dao.insertPayment(PurchasePaymentEntity(purchaseOrderId = orderId, transactionId = if (i == 0) firstTx else null,
+                        amount = a, paidAt = t0 - (4 - i) * 86_400_000L, note = "$label Dữ liệu mẫu", createdAt = t0))
+                }
+                vn.bankmoneyspeaker.cashflow.SupplierDemo.payments.size
+            }
+        }
+    }
+
+    /**
+     * Debug only: business expenses this month (the 15 triệu sample table) and last month, so
+     * "Báo cáo › Chi phí kinh doanh" can be seen. Removed with "Xoá tất cả giao dịch giả lập".
+     */
+    suspend fun seedExpenseDemo(): Int = seedCategoryDemo(vn.bankmoneyspeaker.cashflow.ExpenseDemo.rows, "chi phí", "DEMOEXP")
+
+    /** Debug only: personal spending this month (the 10 triệu sample table) and last month. */
+    suspend fun seedPersonalDemo(): Int = seedCategoryDemo(vn.bankmoneyspeaker.cashflow.PersonalDemo.rows, "chi tiêu cá nhân", "DEMOPER")
+
+    private suspend fun seedCategoryDemo(rows: List<vn.bankmoneyspeaker.cashflow.ExpenseDemo.Row>, what: String, tag: String): Int {
+        if (!vn.bankmoneyspeaker.BuildConfig.DEBUG) throw CashFlowError("Chỉ có ở bản debug")
+        val t0 = now()
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val label = vn.bankmoneyspeaker.domain.TransactionProcessor.SIMULATED_LABEL
+        val txDao = db.transactionDao()
+        return lock.withLock {
+            db.withTransaction {
+                rows.forEachIndexed { i, r ->
+                    val month = today.minusMonths(r.monthsAgo.toLong())
+                    var day = month.withDayOfMonth(minOf(r.day, month.lengthOfMonth()))
+                    if (day.isAfter(today)) day = today
+                    val at = day.atTime(8 + i % 9, 30).atZone(zone).toInstant().toEpochMilli().coerceAtMost(t0)
+                    val id = txDao.insert(TransactionEntity(
+                        bankId = "vietcombank", transactionId = "$tag$t0$i", accountMasked = "0011xxx999", amount = r.amount,
+                        transactionType = TransactionType.DEBIT.name, description = r.desc, source = "NOTIFICATION",
+                        receivedAt = at, transactionTime = at, deduplicationKey = null,
+                        speechStatus = vn.bankmoneyspeaker.core.SpeechStatus.SKIPPED_DEBIT.name,
+                        duplicateStatus = vn.bankmoneyspeaker.core.DuplicateStatus.UNIQUE.name,
+                        uniqueTxKey = "${tag.lowercase()}:$t0:$i", note = "$label Dữ liệu mẫu $what"
+                    ))
+                    dao.upsertClassification(CashClassificationEntity(id, r.category.name, null, ClassifyMethod.MANUAL.name, null, at))
+                }
+                rows.size
+            }
+        }
+    }
+
+    /** Removes the debug suppliers / purchase orders (their transactions go with "[Giả lập]" transactions). */
+    suspend fun deleteDemoSuppliers(): Int {
+        val label = vn.bankmoneyspeaker.domain.TransactionProcessor.SIMULATED_LABEL
+        return db.withTransaction {
+            dao.deleteDemoPayments(label); dao.deleteDemoPurchases(label); dao.deleteDemoSuppliers(label)
+        }
     }
 
     suspend fun deleteRule(id: Long) {
