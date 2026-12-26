@@ -1,5 +1,21 @@
 package vn.bankmoneyspeaker.ui.pos
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.border
+import vn.bankmoneyspeaker.ui.settings.cardBox
+import vn.bankmoneyspeaker.ui.settings.RoundIconButton
+import vn.bankmoneyspeaker.ui.settings.SType
+import vn.bankmoneyspeaker.ui.settings.SColors
+import vn.bankmoneyspeaker.R
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,7 +64,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -62,7 +77,6 @@ import vn.bankmoneyspeaker.data.statusEnum
 import vn.bankmoneyspeaker.pos.OrderQr
 import vn.bankmoneyspeaker.pos.OrderStatus
 import vn.bankmoneyspeaker.pos.Permission
-import vn.bankmoneyspeaker.pos.PinHasher
 import vn.bankmoneyspeaker.pos.Rbac
 import vn.bankmoneyspeaker.pos.Role
 import vn.bankmoneyspeaker.pos.SessionStatus
@@ -94,7 +108,17 @@ class PosNav(
     /** Thu chi (docs/CASHFLOW_DESIGN.md). */
     val cashFlow: () -> Unit = {},
     /** Báo cáo (docs/REPORTS_DESIGN.md), owner only. */
-    val reports: () -> Unit = {}
+    val reports: () -> Unit = {},
+    /** "Thu chi chưa phân loại" (design "Bán hàng"). */
+    val unclassified: () -> Unit = {},
+    /** "Cài đặt QR". */
+    val qrSettings: () -> Unit = {},
+    /** "Tài khoản của tôi". */
+    val myAccount: () -> Unit = {},
+    /** "Phiên bán hàng" (session list), "Kho lưu trữ", "Quản lý lưu trữ". */
+    val sessions: () -> Unit = {},
+    val archive: () -> Unit = {},
+    val archiveSettings: () -> Unit = {}
 )
 
 @Composable
@@ -104,7 +128,7 @@ private fun Messages(vm: PosViewModel) {
 }
 
 /** "Khách tự nhập" cho đơn không định số tiền chưa thanh toán. */
-private fun orderMoney(o: PosOrderEntity) = if (o.amount == 0L) "Khách tự nhập tiền" else Format.money(o.amount)
+internal fun orderMoney(o: PosOrderEntity) = if (o.amount == 0L) "Khách tự nhập tiền" else Format.money(o.amount)
 
 @Composable
 private fun StatusChip(text: String, color: Color) {
@@ -130,222 +154,19 @@ private fun txColor(s: TxStatus) = when (s) {
     TxStatus.UNDERPAID, TxStatus.MANUAL_REVIEW -> Color(0xFFF59E0B)
 }
 
-private val PosTransactionEntity.reasonEnum get() = enumOr(TxReason.entries.toTypedArray(), reason, TxReason.NO_REFERENCE)
+internal val PosTransactionEntity.reasonEnum get() = enumOr(TxReason.entries.toTypedArray(), reason, TxReason.NO_REFERENCE)
 
 // ================================================================== Cổng vào: thiết lập / đăng nhập / trang chính
 
 @Composable
 fun PosRootScreen(vm: PosViewModel, nav: PosNav) {
     Messages(vm)
-    val count by vm.userCount.collectAsState()
+    // No PIN screens any more: the logged-in app account is signed in as the shop owner (PosViewModel).
     val user by vm.currentUser.collectAsState()
-    when {
-        count == null -> Unit
-        count == 0 -> SetupOwnerScreen(vm)
-        user == null -> LoginScreen(vm)
-        else -> PosHomeScreen(vm, user!!, nav)
-    }
-}
-
-@Composable
-private fun SetupOwnerScreen(vm: PosViewModel) {
-    var name by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
-    var pin2 by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Thiết lập bán hàng", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Tạo tài khoản CHỦ CỬA HÀNG (OWNER). Chủ cửa hàng mở/đóng phiên, quản lý tài khoản nhận tiền, nhân viên và xử lý giao dịch ngoại lệ. Mọi dữ liệu chỉ nằm trên máy này.",
-            style = MaterialTheme.typography.bodyMedium)
-        OutlinedTextField(name, { name = it }, label = { Text("Tên chủ cửa hàng") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        PinField(pin, { pin = it }, "Mã PIN (4–8 số)")
-        PinField(pin2, { pin2 = it }, "Nhập lại mã PIN")
-        val mismatch = pin2.isNotEmpty() && pin != pin2
-        if (mismatch) Text("Hai mã PIN không khớp", color = MaterialTheme.colorScheme.error)
-        Button(
-            onClick = { vm.run("Đã thiết lập chủ cửa hàng") { vm.repo.setupOwner(name, pin) } },
-            enabled = name.isNotBlank() && PinHasher.isValidPin(pin) && pin == pin2,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Tạo chủ cửa hàng") }
-    }
-}
-
-@Composable
-private fun PinField(value: String, onChange: (String) -> Unit, label: String) {
-    OutlinedTextField(
-        value, { onChange(it.filter(Char::isDigit).take(8)) }, label = { Text(label) }, singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun LoginScreen(vm: PosViewModel) {
-    var users by remember { mutableStateOf<List<PosUserEntity>>(emptyList()) }
-    LaunchedEffect(Unit) { vm.activeUsers { users = it } }
-    var selected by remember { mutableStateOf<PosUserEntity?>(null) }
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Đăng nhập bán hàng", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Chọn người dùng:")
-        users.forEach { u ->
-            val sel = selected?.id == u.id
-            Card(
-                Modifier.fillMaxWidth().clickable { selected = u; pin = ""; error = null },
-                colors = if (sel) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
-            ) {
-                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(u.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Text(u.roleEnum.label, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        selected?.let { u ->
-            PinField(pin, { pin = it; error = null }, "Mã PIN của ${u.name}")
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(onClick = { vm.login(u.id, pin) { e -> error = e; pin = "" } }, enabled = pin.length >= 4, modifier = Modifier.fillMaxWidth()) {
-                Text("Đăng nhập")
-            }
-        }
-    }
-}
-
-@Composable
-private fun PosHomeScreen(vm: PosViewModel, user: PosUserEntity, nav: PosNav) {
-    val role = user.roleEnum
-    val sessions by vm.sessions.collectAsState()
-    val exceptions by vm.exceptions.collectAsState()
-    val accounts by vm.accounts.collectAsState()
-    val settings by vm.settings.collectAsState()
-    var openDialog by remember { mutableStateOf(false) }
-    var changePin by remember { mutableStateOf(false) }
-
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(user.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text(role.label, style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton(onClick = { changePin = true }) { Text("Đổi PIN") }
-                OutlinedButton(onClick = { vm.run { vm.repo.logout() } }) { Text("Đăng xuất") }
-            }
-        }
-        if (role == Role.OWNER) {
-            item {
-                Card(Modifier.fillMaxWidth().clickable(onClick = nav.exceptions),
-                    colors = CardDefaults.cardColors(containerColor = if (exceptions.isNotEmpty()) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Giao dịch cần xử lý", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Text("${exceptions.size}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            if (Rbac.can(role, Permission.VIEW_REPORTS)) item {
-                Card(Modifier.fillMaxWidth().clickable(onClick = nav.reports),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Báo cáo", fontWeight = FontWeight.SemiBold)
-                            Text("Tổng quan dòng tiền tháng: tiền vào, tiền ra, cơ cấu chi", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("›", style = MaterialTheme.typography.headlineSmall)
-                    }
-                }
-            }
-            item {
-                val unclassified by vm.unclassifiedCashFlow.collectAsState()
-                Card(Modifier.fillMaxWidth().clickable(onClick = nav.cashFlow),
-                    colors = CardDefaults.cardColors(containerColor = if (unclassified > 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Thu chi", fontWeight = FontWeight.SemiBold)
-                            Text(if (unclassified > 0) "$unclassified giao dịch chưa phân loại" else "Nhập hàng, chi phí, công nợ nhà cung cấp",
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("›", style = MaterialTheme.typography.headlineSmall)
-                    }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = nav.accounts, modifier = Modifier.weight(1f)) { Text("Tài khoản nhận") }
-                    OutlinedButton(onClick = nav.users, modifier = Modifier.weight(1f)) { Text("Nhân viên") }
-                    OutlinedButton(onClick = nav.audit, modifier = Modifier.weight(1f)) { Text("Nhật ký") }
-                }
-            }
-            if (accounts.none { it.active }) item {
-                Text("Chưa có tài khoản nhận tiền. Vào \"Tài khoản nhận\" để thêm trước khi tạo đơn.", color = MaterialTheme.colorScheme.error)
-            }
-            item {
-                val s = settings
-                if (s != null) SectionCard("Cài đặt QR bán hàng") {
-                    var exp by remember(s.posQrExpiryMinutes) { mutableStateOf(if (s.posQrExpiryMinutes == 0) "" else s.posQrExpiryMinutes.toString()) }
-                    OutlinedTextField(
-                        exp, { v -> exp = v.filter(Char::isDigit).take(4); vm.setExpiry(exp.toIntOrNull() ?: 0) },
-                        label = { Text("Thời hạn QR (phút)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        supportingText = { Text(if ((exp.toIntOrNull() ?: 0) == 0) "Để trống hoặc 0: QR không hết hạn" else "QR hết hạn sau $exp phút; tiền đúng đến muộn vẫn được xác nhận") }
-                    )
-                    SwitchRow("QR kèm sẵn số tiền của đơn", s.posQrIncludeAmount, onChange = vm::setIncludeAmount)
-                    SwitchRow("Thanh toán xong tự sinh QR mới (khách tự nhập tiền) và hiện toàn màn hình", s.posAutoNext, onChange = vm::setAutoNext)
-                }
-            }
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Phiên bán hàng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                if (Rbac.can(role, Permission.MANAGE_SESSIONS)) Button(onClick = { openDialog = true }) { Text("Mở phiên mới") }
-            }
-        }
-        val visible = sessions.filter { it.statusEnum == SessionStatus.OPEN || Rbac.can(role, Permission.VIEW_CLOSED_SESSIONS) }
-        if (visible.isEmpty()) item {
-            Text(if (role == Role.OWNER) "Chưa có phiên nào." else "Chưa có phiên đang mở. Hãy nhờ chủ cửa hàng mở phiên.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        items(visible, key = { it.id }) { s ->
-            Card(Modifier.fillMaxWidth().clickable { nav.session(s.id) }) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Phiên ${s.code}", fontWeight = FontWeight.SemiBold)
-                        Text("Mở lúc ${Format.dateTime(s.openedAt)}" + (s.closedAt?.let { " · đóng ${Format.dateTime(it)}" } ?: ""),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    StatusChip(s.statusEnum.label, if (s.statusEnum == SessionStatus.OPEN) CreditColor else Color(0xFF6D7A85))
-                }
-            }
-        }
-    }
-
-    if (openDialog) {
-        AlertDialog(
-            onDismissRequest = { openDialog = false },
-            title = { Text("Mở phiên bán hàng") },
-            text = {
-                Text("Mã phiên tự sinh theo ngày, ví dụ 201226S1 = phiên 1 ngày 20/12/26. " +
-                    "Đơn trong phiên đánh số lại từ 1: 201226S1D1, 201226S1D2, ...")
-            },
-            confirmButton = {
-                TextButton(onClick = { openDialog = false; vm.runFor(nav.session) { vm.repo.openSession() } }) { Text("Mở phiên") }
-            },
-            dismissButton = { TextButton(onClick = { openDialog = false }) { Text("Huỷ") } }
-        )
-    }
-    if (changePin) {
-        var p1 by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { changePin = false },
-            title = { Text("Đổi mã PIN") },
-            text = { PinField(p1, { p1 = it }, "PIN mới (4–8 số)") },
-            confirmButton = {
-                TextButton(enabled = PinHasher.isValidPin(p1), onClick = {
-                    changePin = false; vm.run("Đã đổi PIN") { vm.repo.resetPin(user.id, p1) }
-                }) { Text("Lưu") }
-            },
-            dismissButton = { TextButton(onClick = { changePin = false }) { Text("Huỷ") } }
-        )
-    }
+    val u = user
+    if (u == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("Đang mở bán hàng…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else PosHomeScreen(vm, u, nav)
 }
 
 // ================================================================== Phiên
@@ -382,6 +203,22 @@ fun PosSessionScreen(vm: PosViewModel, sessionId: Long, nav: PosNav) {
             }
         }
         val leftovers = if (!open && Rbac.can(role, Permission.HANDLE_EXCEPTIONS)) orders.filter { it.statusEnum == OrderStatus.PENDING } else emptyList()
+        // Archive (Kho lưu trữ): owner only; a closed session with nothing left to handle can be archived from here too.
+        if (!open && role == Role.OWNER) item {
+            val settings by vm.settings.collectAsState()
+            val stats by vm.sessionStats.collectAsState()
+            val isArchived = s.id in settings?.posArchivedSessions.orEmpty()
+            val canArchive = PosSessions.archivable(s, stats[s.id])
+            if (isArchived || canArchive) Row(Modifier.fillMaxWidth().cardBox(RoundedCornerShape(20.dp)).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(if (isArchived) R.drawable.ic_inventory else R.drawable.ic_archive), null, tint = SColors.blue)
+                Spacer(Modifier.width(10.dp))
+                Text(if (isArchived) "Phiên đang ở Kho lưu trữ" else "Phiên đã xong, có thể lưu trữ", Modifier.weight(1f), style = SType.BodyMd, color = SColors.text)
+                TextButton(onClick = { if (isArchived) vm.restore(s.id, s.code) else vm.archive(listOf(s.id)) }) {
+                    Text(if (isArchived) "Khôi phục" else "Lưu trữ phiên", color = SColors.blue)
+                }
+            }
+        }
         if (!open) item {
             Text(
                 if (leftovers.isEmpty()) "Phiên đã đóng. Đơn chưa thanh toán vẫn được giữ và vẫn đối soát khi tiền về."
@@ -523,6 +360,7 @@ private fun CreateOrderDialog(
 
 // ================================================================== Đơn hàng
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun PosOrderScreen(vm: PosViewModel, orderId: Long, nav: PosNav) {
     val watched by remember(orderId) { vm.repo.observeOrder(orderId) }.collectAsState(initial = null)
@@ -546,63 +384,159 @@ fun PosOrderScreen(vm: PosViewModel, orderId: Long, nav: PosNav) {
     val session by produceState<vn.bankmoneyspeaker.data.db.PosSessionEntity?>(null, o.sessionId) { value = vm.repo.session(o.sessionId) }
     if (role == Role.STAFF && session?.statusEnum == SessionStatus.CLOSED) { Text("Phiên đã đóng", Modifier.padding(16.dp)); return }
     val latest = qrs.firstOrNull()
-    // Ticks only until the QR expires and only while the screen is visible (was: every 15 s forever).
+    // Ticks only until the QR expires and only while the screen is visible.
     val now by vn.bankmoneyspeaker.ui.common.rememberClockUntil(latest?.expiresAt)
     var includeAmount by remember(settings?.posQrIncludeAmount) { mutableStateOf(settings?.posQrIncludeAmount ?: true) }
+    var showTxs by remember { mutableStateOf(false) }
+    val a = acc
+    val canTx = Rbac.can(role, Permission.VIEW_TRANSACTIONS)
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Đơn ${o.code}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(orderMoney(o), style = MaterialTheme.typography.titleMedium, color = CreditColor, fontWeight = FontWeight.Bold)
-                session?.let { Text("Phiên ${it.code} · đơn thứ ${o.seq}", style = MaterialTheme.typography.bodySmall) }
-                o.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    if (o.statusEnum == OrderStatus.PAID) {
+        PaidOrderView(vm, o, a, latest, txs, canTx, sessionOpen = session?.statusEnum == SessionStatus.OPEN, nav = nav)
+        return
+    }
+    val needsCheck = o.statusEnum == OrderStatus.MANUAL_REVIEW || txs.any { it.statusEnum.isException }
+    val expired = latest != null && OrderQr.isExpired(latest.expiresAt, now)
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            vn.bankmoneyspeaker.ui.qr.TopHeader("Theo dõi thanh toán", nav.back)
+            when {
+                o.statusEnum == OrderStatus.CANCELLED -> StatusBanner(R.drawable.ic_close, "Đơn đã hủy, QR không còn dùng được", SColors.muted, SColors.elevated)
+                needsCheck -> StatusBanner(R.drawable.ic_warning, "Cần kiểm tra giao dịch", SColors.coral, SColors.coralContainer)
+                expired -> StatusBanner(R.drawable.ic_schedule, "QR đã hết hạn, hãy sinh QR mới", SColors.coral, SColors.coralContainer)
+                else -> StatusBanner(R.drawable.ic_hourglass, "Đang chờ thanh toán", MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.tertiaryContainer)
             }
-            StatusChip(o.statusEnum.label, orderColor(o.statusEnum))
-        }
-        val a = acc
-        if (o.statusEnum == OrderStatus.PAID) {
-            Box(Modifier.fillMaxWidth().background(CreditColor, MaterialTheme.shapes.medium).padding(24.dp), contentAlignment = Alignment.Center) {
-                Text("ĐÃ THANH TOÁN", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Đơn hàng #${o.code}", style = SType.BodySm, color = SColors.muted)
+                if (o.amount > 0) Text(Format.money(o.amount), style = androidx.compose.ui.text.TextStyle(fontSize = 36.sp, lineHeight = 42.sp,
+                    fontWeight = FontWeight.Bold), color = SColors.text)
+                else Text("Khách tự nhập số tiền", style = SType.TitleLg, color = SColors.text)
             }
-        } else if (o.statusEnum == OrderStatus.CANCELLED) {
-            Text("Đơn đã huỷ, QR của đơn không còn dùng được.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (latest != null && a != null) {
-            // Rebuilt only when the QR row or the receiving account changes, not on recomposition.
-            val payload = remember(latest, a) { vm.repo.payload(latest, a) }
-            vn.bankmoneyspeaker.ui.common.QrCodeView(payload, "QR đơn ${o.code}",
-                Modifier.fillMaxWidth().widthIn(max = 420.dp).aspectRatio(1f).align(Alignment.CenterHorizontally))
-            val expired = OrderQr.isExpired(latest.expiresAt, now)
-            Text(
-                listOf(
-                    "${a.bankShortName} · ${groupDigits(a.accountNumber)}",
-                    "Nội dung: ${latest.reference}",
-                    if (latest.includeAmount) "QR kèm số tiền" else "Khách tự nhập số tiền",
-                    latest.expiresAt?.let { (if (expired) "ĐÃ HẾT HẠN lúc " else "Hết hạn lúc ") + Format.dateTime(it) } ?: "Không hết hạn"
-                ).joinToString("\n"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-            )
-            Button(onClick = { nav.display(o.id) }, modifier = Modifier.fillMaxWidth()) { Text("Hiển thị cho khách (toàn màn hình)") }
+            if (o.statusEnum != OrderStatus.CANCELLED && latest != null && a != null) {
+                // Rebuilt only when the QR row or the receiving account changes.
+                val payload = remember(latest, a) { vm.repo.payload(latest, a) }
+                vn.bankmoneyspeaker.ui.qr.QrPaper(payload, Modifier.fillMaxWidth(0.75f).widthIn(max = 420.dp).aspectRatio(1f).align(Alignment.CenterHorizontally),
+                    pad = 16.dp, description = "Mã QR đơn ${o.code}")
+            }
+            if (a != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    vn.bankmoneyspeaker.ui.common.BankLogo(a.bankCode, width = 40.dp, height = 26.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("${a.bankShortName} · ${vn.bankmoneyspeaker.qr.QrAccounts.groupNumber(a.accountNumber)}", style = SType.TitleMd, color = SColors.text)
+                }
+                Text(listOfNotNull(a.accountName?.uppercase(), latest?.reference?.let { "Nội dung: $it" }).joinToString(" · "),
+                    style = SType.BodySm, color = SColors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                latest?.let { q ->
+                    Text(q.expiresAt?.let { (if (expired) "QR đã hết hạn lúc " else "QR hết hạn lúc ") + Format.dateTime(it) } ?: "QR không hết hạn",
+                        style = SType.LabelMd, color = if (expired) SColors.coral else SColors.muted)
+                }
+                session?.let { Text("Phiên ${it.code} · đơn thứ ${o.seq}", style = SType.LabelMd, color = SColors.muted) }
+                o.note?.let { Text("Ghi chú: $it", style = SType.LabelMd, color = SColors.muted) }
+            }
+            if (session?.statusEnum == SessionStatus.CLOSED && o.statusEnum == OrderStatus.PENDING && Rbac.can(role, Permission.HANDLE_EXCEPTIONS)) {
+                SectionCard("Phiên đã đóng, đơn vẫn chờ thanh toán") { LeftoverActions(vm, o) }
+            }
+            if (o.statusEnum != OrderStatus.CANCELLED && Rbac.can(role, Permission.GENERATE_QR)) {
+                Column(Modifier.fillMaxWidth().cardBox(RoundedCornerShape(24.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Sinh QR mới", style = SType.TitleMd, color = SColors.text)
+                    if (o.amount > 0) SwitchRow("Kèm số tiền ${Format.money(o.amount)}", includeAmount, onChange = { includeAmount = it })
+                    vn.bankmoneyspeaker.ui.qr.OutlineAction("Sinh QR mới", R.drawable.ic_refresh, Modifier.fillMaxWidth()) {
+                        vm.run("Đã sinh QR mới") { vm.repo.generateQr(o.id, includeAmount, settings?.posQrExpiryMinutes ?: 0) }
+                    }
+                    Text("QR cũ vẫn dùng được đến khi hết hạn. Màn hình luôn hiện QR mới nhất" +
+                        (if (qrs.size > 1) " (đã sinh ${qrs.size} QR cho đơn này)." else "."), style = SType.BodySm, color = SColors.muted)
+                }
+            }
+            Spacer(Modifier.size(4.dp))
         }
-        if (session?.statusEnum == SessionStatus.CLOSED && o.statusEnum == OrderStatus.PENDING && Rbac.can(role, Permission.HANDLE_EXCEPTIONS)) {
-            SectionCard("Phiên đã đóng, đơn vẫn chờ thanh toán") { LeftoverActions(vm, o) }
-        }
-        if (o.statusEnum != OrderStatus.PAID && o.statusEnum != OrderStatus.CANCELLED && Rbac.can(role, Permission.GENERATE_QR)) {
-            SectionCard("Sinh QR mới") {
-                if (o.amount > 0) SwitchRow("Kèm số tiền ${Format.money(o.amount)}", includeAmount, onChange = { includeAmount = it })
-                OutlinedButton(onClick = {
-                    vm.run("Đã sinh QR mới") { vm.repo.generateQr(o.id, includeAmount, settings?.posQrExpiryMinutes ?: 0) }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Sinh QR mới") }
-                Text("QR cũ vẫn dùng được đến khi hết hạn. Màn hình luôn hiện QR mới nhất.", style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val canQr = o.statusEnum != OrderStatus.CANCELLED && Rbac.can(role, Permission.GENERATE_QR)
+            val newQr = { vm.run("Đã sinh QR mới") { vm.repo.generateQr(o.id, includeAmount, settings?.posQrExpiryMinutes ?: 0) } }
+            val checkLabel = "Kiểm tra giao dịch" + if (txs.isNotEmpty()) " (${txs.size})" else ""
+            if (expired && canQr) {
+                // Expired: making a new QR is the next step; showing the old one stays possible.
+                vn.bankmoneyspeaker.ui.qr.GradientButton("Sinh QR mới", newQr, icon = R.drawable.ic_refresh)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    vn.bankmoneyspeaker.ui.qr.OutlineAction("Hiển thị", R.drawable.ic_fullscreen, Modifier.weight(1f)) { nav.display(o.id) }
+                    if (canTx) vn.bankmoneyspeaker.ui.qr.OutlineAction(checkLabel, null, Modifier.weight(1f)) { showTxs = true }
+                }
+            } else {
+                if (o.statusEnum != OrderStatus.CANCELLED && latest != null)
+                    vn.bankmoneyspeaker.ui.qr.GradientButton("Hiển thị cho khách", { nav.display(o.id) }, icon = R.drawable.ic_fullscreen)
+                if (canTx) vn.bankmoneyspeaker.ui.qr.OutlineAction(checkLabel, null, Modifier.fillMaxWidth()) { showTxs = true }
             }
         }
-        if (qrs.size > 1) Text("Đã sinh ${qrs.size} QR cho đơn này.", style = MaterialTheme.typography.bodySmall)
-        if (Rbac.can(role, Permission.VIEW_TRANSACTIONS)) {
-            Text("Giao dịch liên quan", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            if (txs.isEmpty()) Text("Chưa có", style = MaterialTheme.typography.bodySmall)
-            txs.forEach { t -> TxRow(t) { nav.tx(t.id) } }
+    }
+    if (showTxs) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showTxs = false },
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = SColors.card) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Giao dịch của đơn ${o.code}", Modifier.weight(1f), style = SType.HeadlineMd, color = SColors.text)
+                RoundIconButton(R.drawable.ic_close, "Đóng", { showTxs = false })
+            }
+            if (txs.isEmpty()) Text("Chưa có tiền chuyển vào cho đơn này. Khi khách chuyển khoản, giao dịch sẽ hiện ở đây.",
+                style = SType.BodyMd, color = SColors.muted)
+            txs.forEach { t -> TxRow(t) { showTxs = false; nav.tx(t.id) } }
         }
+    }
+}
+
+@Composable
+private fun StatusBanner(icon: Int, text: String, fg: Color, bg: Color) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(bg).border(1.dp, fg.copy(alpha = 0.4f), RoundedCornerShape(24.dp))
+        .padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, tint = fg)
+        Spacer(Modifier.width(8.dp))
+        Text(text, style = SType.TitleMd, color = fg)
+    }
+}
+
+/** "Đã nhận tiền" (design): verified amount, receiving account, content, matched time; next order / view transaction. */
+@Composable
+private fun PaidOrderView(
+    vm: PosViewModel, o: PosOrderEntity, a: PosBankAccountEntity?, latest: vn.bankmoneyspeaker.data.db.PosOrderQrEntity?,
+    txs: List<PosTransactionEntity>, canTx: Boolean, sessionOpen: Boolean, nav: PosNav
+) {
+    val paidTx = txs.firstOrNull { it.id == o.paidTransactionId } ?: txs.firstOrNull { !it.statusEnum.isException && it.statusEnum != TxStatus.REJECTED }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(R.drawable.ic_close, "Đóng", nav.back)
+            Text("Đơn hàng #${o.code}", Modifier.weight(1f), style = SType.TitleMd, color = SColors.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.size(48.dp))
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+            Box(Modifier.size(80.dp).clip(CircleShape).background(SColors.greenContainer).border(2.dp, SColors.green, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_check_circle), null, tint = SColors.green, modifier = Modifier.size(44.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Đã nhận tiền", style = SType.HeadlineMd, color = SColors.green)
+                Text(Format.money(paidTx?.amount ?: o.amount), style = androidx.compose.ui.text.TextStyle(fontSize = 36.sp, lineHeight = 42.sp,
+                    fontWeight = FontWeight.Bold), color = SColors.text)
+                Text("Thanh toán đã được xác nhận", style = SType.BodyMd, color = SColors.muted)
+            }
+            Column(Modifier.fillMaxWidth().cardBox(RoundedCornerShape(24.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                a?.let { PaidLine("Tài khoản nhận", "${it.bankShortName} · ${vn.bankmoneyspeaker.qr.QrAccounts.groupNumber(it.accountNumber)}") }
+                PaidLine("Nội dung", paidTx?.reference ?: latest?.reference ?: "—")
+                PaidLine("Thời gian khớp", vn.bankmoneyspeaker.ui.pos.PosUi.timeDate(paidTx?.receivedAt ?: o.updatedAt))
+            }
+        }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Back to the session, where the next order is made ("Tạo đơn"); a closed session takes no new orders.
+            if (sessionOpen) vn.bankmoneyspeaker.ui.qr.GradientButton("Đơn tiếp theo", nav.back, icon = R.drawable.ic_add_circle)
+            else vn.bankmoneyspeaker.ui.qr.GradientButton("Quay lại phiên", nav.back)
+            if (canTx && paidTx != null) vn.bankmoneyspeaker.ui.qr.OutlineAction("Xem giao dịch", null, Modifier.fillMaxWidth()) { nav.tx(paidTx.id) }
+        }
+    }
+}
+
+@Composable
+private fun PaidLine(label: String, value: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = SType.BodySm, color = SColors.muted)
+        Spacer(Modifier.width(12.dp))
+        Text(value, Modifier.weight(1f), style = SType.LabelLg, color = SColors.text, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }
 
@@ -625,10 +559,11 @@ fun PosOrderDisplayScreen(vm: PosViewModel, orderId: Long, onClose: () -> Unit, 
     val a = acc
     CustomerQrDisplay(
         payload = if (latest != null && a != null && o?.statusEnum != OrderStatus.CANCELLED) vm.repo.payload(latest, a) else null,
-        caption = if (o != null && a != null) displayCaption(a.bankShortName, a.accountNumber, a.accountName, o.amount.takeIf { it > 0 }?.let { Format.money(it) }) else "",
-        subCaption = o?.let { "Đơn ${it.code} · Nội dung: ${latest?.reference.orEmpty()}" },
+        info = if (o != null && a != null) vn.bankmoneyspeaker.ui.qr.CustomerDisplayInfo(
+            amount = o.amount.takeIf { it > 0 && latest?.includeAmount != false }, bankName = a.bankShortName, accountNumber = a.accountNumber,
+            holder = a.accountName, note = latest?.reference, orderCode = o.code) else null,
         onClose = onClose,
-        paidBanner = if (o?.statusEnum == OrderStatus.PAID) "ĐÃ THANH TOÁN\n${Format.money(o.amount)}" else null
+        paidBanner = if (o?.statusEnum == OrderStatus.PAID) "Đã nhận tiền\n${Format.money(o.amount)}" else null
     )
 }
 
@@ -646,25 +581,6 @@ private fun TxRow(t: PosTransactionEntity, onClick: () -> Unit) {
             }
             StatusChip(t.statusEnum.label, txColor(t.statusEnum))
         }
-    }
-}
-
-@Composable
-fun PosExceptionsScreen(vm: PosViewModel, nav: PosNav) {
-    Messages(vm)
-    val exceptions by vm.exceptions.collectAsState()
-    val all by vm.allTransactions.collectAsState()
-    var showAll by remember { mutableStateOf(false) }
-    val list = if (showAll) all else exceptions
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = { showAll = false }, label = { Text("Cần xử lý (${exceptions.size})", fontWeight = if (!showAll) FontWeight.Bold else null) })
-                AssistChip(onClick = { showAll = true }, label = { Text("Tất cả giao dịch", fontWeight = if (showAll) FontWeight.Bold else null) })
-            }
-        }
-        if (list.isEmpty()) item { Text(if (showAll) "Chưa có giao dịch" else "Không có giao dịch cần xử lý", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(list, key = { it.id }) { t -> TxRow(t) { nav.tx(t.id) } }
     }
 }
 
@@ -735,7 +651,7 @@ private fun Info(label: String, value: String) {
 }
 
 @Composable
-private fun LinkDialog(vm: PosViewModel, onDismiss: () -> Unit, onLink: (PosOrderEntity) -> Unit) {
+internal fun LinkDialog(vm: PosViewModel, onDismiss: () -> Unit, onLink: (PosOrderEntity) -> Unit) {
     var unpaid by remember { mutableStateOf<List<PosOrderEntity>>(emptyList()) }
     LaunchedEffect(Unit) { vm.runFor({ unpaid = it }) { vm.repo.unpaidOrders() } }
     var q by remember { mutableStateOf("") }
@@ -747,6 +663,8 @@ private fun LinkDialog(vm: PosViewModel, onDismiss: () -> Unit, onLink: (PosOrde
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(q, { q = it }, label = { Text("Tìm mã đơn (201226S1D3) hoặc số tiền") }, singleLine = true)
                 Text("Chọn đúng đơn: app KHÔNG tự ghép theo số tiền.", style = MaterialTheme.typography.bodySmall)
+                if (filtered.isEmpty()) Text(if (unpaid.isEmpty()) "Không có đơn nào đang chờ thanh toán." else "Không có đơn khớp \"$q\".",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LazyColumn(Modifier.fillMaxWidth().padding(top = 4.dp).widthIn(max = 400.dp)) {
                     items(filtered.take(50), key = { it.id }) { o ->
                         Text("${o.code} · ${orderMoney(o)} · ${o.statusEnum.label}",
@@ -831,8 +749,12 @@ fun PosUsersScreen(vm: PosViewModel) {
     Messages(vm)
     val users by vm.users.collectAsState()
     var adding by remember { mutableStateOf(false) }
-    var resetFor by remember { mutableStateOf<PosUserEntity?>(null) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text("Tạm thời chưa có đăng nhập riêng cho nhân viên: tài khoản đang đăng nhập app là chủ cửa hàng. " +
+                "Phân quyền theo tài khoản đăng nhập sẽ có ở bản sau.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         item { Button(onClick = { adding = true }, modifier = Modifier.fillMaxWidth()) { Text("Thêm nhân viên") } }
         items(users, key = { it.id }) { u ->
             Card(Modifier.fillMaxWidth()) {
@@ -841,15 +763,14 @@ fun PosUsersScreen(vm: PosViewModel) {
                         Text(u.name, fontWeight = FontWeight.SemiBold)
                         Text(u.roleEnum.label + if (!u.active) " · đã khoá" else "", style = MaterialTheme.typography.bodySmall)
                     }
-                    TextButton(onClick = { resetFor = u }) { Text("Đặt PIN") }
-                    TextButton(onClick = { vm.run { vm.repo.setUserActive(u.id, !u.active) } }) { Text(if (u.active) "Khoá" else "Mở khoá") }
+                    val me = vm.currentUser.collectAsState().value?.id == u.id
+                    if (!me) TextButton(onClick = { vm.run { vm.repo.setUserActive(u.id, !u.active) } }) { Text(if (u.active) "Khoá" else "Mở khoá") }
                 }
             }
         }
     }
     if (adding) {
         var name by remember { mutableStateOf("") }
-        var pin by remember { mutableStateOf("") }
         var owner by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { adding = false },
@@ -857,26 +778,15 @@ fun PosUsersScreen(vm: PosViewModel) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it.take(40) }, label = { Text("Tên") }, singleLine = true)
-                    PinField(pin, { pin = it }, "PIN (4–8 số)")
                     SwitchRow("Là chủ cửa hàng (OWNER)", owner, onChange = { owner = it })
                 }
             },
             confirmButton = {
-                TextButton(enabled = name.isNotBlank() && PinHasher.isValidPin(pin), onClick = {
-                    vm.run("Đã thêm", onOk = { adding = false }) { vm.repo.addStaff(name, pin, if (owner) Role.OWNER else Role.STAFF) }
+                TextButton(enabled = name.isNotBlank(), onClick = {
+                    vm.run("Đã thêm", onOk = { adding = false }) { vm.repo.addMember(name, if (owner) Role.OWNER else Role.STAFF) }
                 }) { Text("Thêm") }
             },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Huỷ") } }
-        )
-    }
-    resetFor?.let { u ->
-        var pin by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { resetFor = null },
-            title = { Text("Đặt PIN mới cho ${u.name}") },
-            text = { PinField(pin, { pin = it }, "PIN mới (4–8 số)") },
-            confirmButton = { TextButton(enabled = PinHasher.isValidPin(pin), onClick = { resetFor = null; vm.run("Đã đặt PIN") { vm.repo.resetPin(u.id, pin) } }) { Text("Lưu") } },
-            dismissButton = { TextButton(onClick = { resetFor = null }) { Text("Huỷ") } }
         )
     }
 }
@@ -912,7 +822,9 @@ object PosAuditLabels {
         "CF_CLASSIFY" to "Phân loại thu chi", "CF_QUICK_CLASSIFY" to "Phân loại nhanh", "CF_UNDO_CLASSIFY" to "Hoàn tác phân loại", "CF_AUTO_ALLOCATE" to "Tự trừ công nợ theo mã đơn", "CF_DELETE_RULE" to "Xoá quy tắc phân loại", "CF_APPLY_RULES" to "Áp dụng quy tắc tự động",
         "CF_ADD_SUPPLIER" to "Thêm nhà cung cấp", "CF_EDIT_SUPPLIER" to "Sửa nhà cung cấp", "CF_ENABLE_SUPPLIER" to "Dùng lại nhà cung cấp",
         "CF_DISABLE_SUPPLIER" to "Ngưng nhà cung cấp", "CF_CREATE_PURCHASE" to "Tạo đơn nhập hàng", "CF_CANCEL_PURCHASE" to "Huỷ đơn nhập hàng",
-        "CF_ADD_PAYMENT" to "Thanh toán đơn nhập", "CF_DELETE_PAYMENT" to "Xoá thanh toán đơn nhập"
+        "CF_ADD_PAYMENT" to "Thanh toán đơn nhập", "CF_DELETE_PAYMENT" to "Xoá thanh toán đơn nhập",
+        "ARCHIVE_SESSION" to "Lưu trữ phiên", "AUTO_ARCHIVE_SESSION" to "Tự động lưu trữ phiên", "RESTORE_SESSION" to "Khôi phục phiên",
+        "ARCHIVE_SETTINGS" to "Cài đặt lưu trữ phiên"
     )
     fun label(action: String) = MAP[action] ?: action
 }

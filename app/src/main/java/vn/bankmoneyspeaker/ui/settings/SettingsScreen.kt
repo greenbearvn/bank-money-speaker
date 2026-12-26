@@ -134,6 +134,25 @@ fun SettingsScreen(nav: SettingsNav, vm: SettingsViewModel = viewModel()) = With
                 }
             }
         }
+        if (SettingsSearch.matches(query, "Tài khoản", "đăng xuất")) item(key = "account") {
+            val session by vm.session.collectAsStateWithLifecycle()
+            val acc = (session as? vn.bankmoneyspeaker.auth.Session.LoggedIn)?.account
+            var confirmLogout by remember { mutableStateOf(false) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionTitle("Tài khoản")
+                GroupCard(listOf {
+                    NavRow(R.drawable.ic_person, SColors.blue, acc?.name ?: "Tài khoản",
+                        (acc?.phone?.let { vn.bankmoneyspeaker.auth.PhoneNumbers.display(it) } ?: "") + " · Đăng xuất") { confirmLogout = true }
+                })
+            }
+            if (confirmLogout) AlertDialog(
+                onDismissRequest = { confirmLogout = false },
+                title = { Text("Đăng xuất?") },
+                text = { Text("Loa vẫn báo tiền khi đã đăng xuất. Mở app lần sau cần đăng nhập lại.") },
+                confirmButton = { TextButton(onClick = { confirmLogout = false; vm.logout() }) { Text("Đăng xuất", color = SColors.coral) } },
+                dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Hủy") } }
+            )
+        }
         if (shown.isEmpty()) item {
             Text("Không có cài đặt nào khớp \"$query\".", style = SType.BodyMd, color = SColors.muted, modifier = Modifier.padding(8.dp))
         }
@@ -221,6 +240,12 @@ fun SourceScreen(nav: SettingsNav, vm: SettingsViewModel = viewModel()) = WithSe
             SectionTitle("Nguồn thông báo")
             GroupCard(listOfNotNull(
                 { SwitchLine("Thông báo ứng dụng ngân hàng", "Nhận giao dịch từ thông báo ngân hàng", s.notificationSourceEnabled, vm::setNotificationSource) },
+                {
+                    SwitchLine("Ẩn thông báo biến động số dư",
+                        if (s.hideBankNotifications) "Khi loa đang bật: gỡ ngay thông báo tiền vào/ra của app ngân hàng (pop-up, thanh thông báo, màn hình khoá) để người khác không đọc được số dư. Giao dịch vẫn lưu trong Lịch sử. Mã OTP và thông báo khác không bị ẩn."
+                        else "Đang tắt: thông báo của app ngân hàng hiện như bình thường",
+                        s.hideBankNotifications && s.notificationSourceEnabled, vm::setHideBankNotifications, enabled = s.notificationSourceEnabled)
+                },
                 if (SmsFeature.isBuiltIn) ({
                     Column {
                         SwitchLine("SMS ngân hàng", "Đọc tin nhắn biến động số dư", s.smsSourceEnabled && smsGranted, { on ->

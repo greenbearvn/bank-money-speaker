@@ -75,6 +75,13 @@ data class AppSettings(
     val posQrIncludeAmount: Boolean = true,
     /** Bán hàng: đơn đã thanh toán -> tự tạo đơn mới không định tiền + mở QR toàn màn hình. */
     val posAutoNext: Boolean = true,
+    /** Remove the bank app's balance-change notification (pop-up, shade, lock screen) once read, so others cannot see it. */
+    val hideBankNotifications: Boolean = true,
+    /** Ids of archived sales sessions ("Kho lưu trữ"): hidden from the lists, nothing deleted. */
+    val posArchivedSessions: Set<Long> = emptySet(),
+    /** "Tự động lưu trữ": closed sessions older than [posAutoArchiveDays] days go to the archive. */
+    val posAutoArchive: Boolean = false,
+    val posAutoArchiveDays: Int = 90,
     val banks: List<BankConfig> = BankCatalog.defaults
 ) {
     /** Ngân hàng đang theo dõi để hiển thị: tự nhận = app đã cài; chọn tay = danh sách đã tích. */
@@ -144,6 +151,10 @@ class SettingsRepository(
         val POS_EXPIRY = intPreferencesKey("pos_qr_expiry_minutes")
         val POS_INCLUDE_AMOUNT = booleanPreferencesKey("pos_qr_include_amount")
         val POS_AUTO_NEXT = booleanPreferencesKey("pos_auto_next")
+        val HIDE_BANK_NOTIFS = booleanPreferencesKey("hide_bank_notifications")
+        val POS_ARCHIVED = stringSetPreferencesKey("pos_archived_sessions")
+        val POS_AUTO_ARCHIVE = booleanPreferencesKey("pos_auto_archive")
+        val POS_AUTO_ARCHIVE_DAYS = androidx.datastore.preferences.core.intPreferencesKey("pos_auto_archive_days")
     }
 
     val settings: Flow<AppSettings> = dataStore.data.map { p -> p.toSettings() }
@@ -201,6 +212,10 @@ class SettingsRepository(
             posQrExpiryMinutes = this[Keys.POS_EXPIRY] ?: d.posQrExpiryMinutes,
             posQrIncludeAmount = this[Keys.POS_INCLUDE_AMOUNT] ?: d.posQrIncludeAmount,
             posAutoNext = this[Keys.POS_AUTO_NEXT] ?: d.posAutoNext,
+            hideBankNotifications = this[Keys.HIDE_BANK_NOTIFS] ?: d.hideBankNotifications,
+            posArchivedSessions = this[Keys.POS_ARCHIVED]?.mapNotNull { it.toLongOrNull() }?.toSet() ?: d.posArchivedSessions,
+            posAutoArchive = this[Keys.POS_AUTO_ARCHIVE] ?: d.posAutoArchive,
+            posAutoArchiveDays = this[Keys.POS_AUTO_ARCHIVE_DAYS] ?: d.posAutoArchiveDays,
             banks = banks
         )
     }
@@ -211,6 +226,7 @@ class SettingsRepository(
 
     suspend fun setSpeakerEnabled(v: Boolean) = edit { it[Keys.SPEAKER] = v }
     suspend fun setNotificationSourceEnabled(v: Boolean) = edit { it[Keys.NOTIFICATION] = v }
+    suspend fun setHideBankNotifications(v: Boolean) = edit { it[Keys.HIDE_BANK_NOTIFS] = v }
     suspend fun setSmsSourceEnabled(v: Boolean) = edit { it[Keys.SMS] = v }
     suspend fun setSpeechRate(v: Float) = edit { it[Keys.RATE] = v.coerceIn(0.5f, 2.0f) }
     suspend fun setVolume(v: Float) = edit { it[Keys.VOLUME] = v.coerceIn(0f, 1f) }
@@ -241,6 +257,14 @@ class SettingsRepository(
     suspend fun setPosQrExpiryMinutes(v: Int) = edit { it[Keys.POS_EXPIRY] = v.coerceIn(0, 24 * 60) }
     suspend fun setPosQrIncludeAmount(v: Boolean) = edit { it[Keys.POS_INCLUDE_AMOUNT] = v }
     suspend fun setPosAutoNext(v: Boolean) = edit { it[Keys.POS_AUTO_NEXT] = v }
+    suspend fun archiveSessions(ids: Collection<Long>) = edit { p ->
+        p[Keys.POS_ARCHIVED] = (p[Keys.POS_ARCHIVED].orEmpty() + ids.map { it.toString() })
+    }
+    suspend fun restoreSession(id: Long) = edit { p -> p[Keys.POS_ARCHIVED] = p[Keys.POS_ARCHIVED].orEmpty() - id.toString() }
+    suspend fun setPosAutoArchive(enabled: Boolean, days: Int) = edit {
+        it[Keys.POS_AUTO_ARCHIVE] = enabled
+        it[Keys.POS_AUTO_ARCHIVE_DAYS] = days
+    }
     suspend fun setChimeEnabled(v: Boolean) = edit { it[Keys.CHIME] = v }
     suspend fun setTtsVoice(name: String?) = edit { it[Keys.TTS_VOICE] = name.orEmpty() }
     suspend fun setTtsPitch(v: Float) = edit { it[Keys.TTS_PITCH] = VoiceCatalog.clampPitch(v) }

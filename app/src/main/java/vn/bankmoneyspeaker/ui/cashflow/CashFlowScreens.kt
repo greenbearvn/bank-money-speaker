@@ -108,7 +108,7 @@ internal fun Messages(vm: CashFlowViewModel) {
 fun OwnerOnly(isOwner: Boolean, content: @Composable () -> Unit) {
     if (isOwner) content() else Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Chỉ chủ cửa hàng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("Thu chi có cả chi tiêu cá nhân nên chỉ tài khoản chủ cửa hàng xem được. Đăng nhập ở menu Bán hàng bằng PIN chủ cửa hàng.")
+        Text("Thu chi có cả chi tiêu cá nhân nên chỉ tài khoản chủ cửa hàng xem được. Tài khoản đang dùng chưa có quyền chủ cửa hàng.")
     }
 }
 

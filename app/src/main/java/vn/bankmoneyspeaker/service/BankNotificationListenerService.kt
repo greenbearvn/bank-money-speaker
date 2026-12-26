@@ -13,6 +13,7 @@ import vn.bankmoneyspeaker.BankMoneySpeakerApp
 import vn.bankmoneyspeaker.core.TransactionSource
 import vn.bankmoneyspeaker.domain.BankFilter
 import vn.bankmoneyspeaker.domain.IncomingMessage
+import vn.bankmoneyspeaker.domain.NotificationHiding
 import vn.bankmoneyspeaker.util.AppLog
 
 /** Trạng thái kết nối của NotificationListenerService (để hiển thị ở Home). */
@@ -92,6 +93,25 @@ class BankNotificationListenerService : NotificationListenerService() {
             postedAt = notification.`when`.takeIf { it > 0 } ?: sbn.postTime
         )
         container.processor.submit(msg)
+        hideIfBalanceChange(sbn, notification, title, body)
+    }
+
+    /**
+     * "Ẩn thông báo biến động số dư": removes the bank's notification right away (pop-up, shade, lock screen) so people
+     * around cannot read the amount / balance. The parse here is the same cheap, in-memory one the processor does;
+     * nothing is stored. OTP and non-transaction notifications are never removed (docs: NotificationHiding).
+     */
+    private fun hideIfBalanceChange(sbn: StatusBarNotification, notification: Notification, title: String?, body: String) {
+        val settings = (application as BankMoneySpeakerApp).container.settingsSnapshot.value
+        if (!NotificationHiding.enabled(settings)) return
+        val ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0 || !sbn.isClearable
+        val parse = runCatching {
+            BankFilter.findBankParser(settings!!, TransactionSource.NOTIFICATION, sbn.packageName)?.parse(title, body, TransactionSource.NOTIFICATION)
+        }.getOrNull()
+        if (NotificationHiding.shouldHide(settings, parse, ongoing)) {
+            runCatching { cancelNotification(sbn.key) }
+                .onFailure { AppLog.w("Could not hide a bank notification") }
+        }
     }
 
     override fun onDestroy() {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Smart payment speaker of the login screen, from the design's inline SVG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="72dp" android:height="72dp" android:viewportWidth="72" android:viewportHeight="72">
+    <path android:fillColor="#2E1755D1" android:pathData="M36,6a30,30 0,1 1,0 60a30,30 0,1 1,0 -60z" />
+    <path android:fillColor="#FF1D2A40" android:strokeColor="#FF397BFF" android:strokeWidth="1.5" android:pathData="M30,18h12a10,10 0,0 1,10 10v18a10,10 0,0 1,-10 10h-12a10,10 0,0 1,-10 -10v-18a10,10 0,0 1,10 -10z" />
+    <path android:fillColor="#FF151F32" android:strokeColor="#FF397BFF" android:strokeWidth="1.5" android:pathData="M25,24a11,3.5 0,1 0,22 0a11,3.5 0,1 0,-22 0z" />
+    <path android:fillColor="#FF0B1220" android:strokeColor="#FF29D9A0" android:strokeWidth="1.5" android:pathData="M36,32a8,8 0,1 1,0 16a8,8 0,1 1,0 -16z" />
+    <path android:fillColor="#FFF4F7FC" android:pathData="M34,37h4a1,1 0,0 1,1 1v4a1,1 0,0 1,-1 1h-4a1,1 0,0 1,-1 -1v-4a1,1 0,0 1,1 -1z" />
+    <path android:strokeColor="#FF397BFF" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M12,30C10,33 10,39 12,42" />
+    <path android:strokeColor="#FF397BFF" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M60,30C62,33 62,39 60,42" />
+</vector>

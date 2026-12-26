@@ -1,5 +1,11 @@
 package vn.bankmoneyspeaker.ui.common
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,6 +72,12 @@ private val RaisedSize = 48.dp
 @Composable
 fun AppBottomBar(items: List<BarItem>, selectedKey: String?, onSelect: (BarItem) -> Unit) {
     val c = if (LocalIsDark.current) DarkBar else LightBar
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // A light tick when moving to another tab (the screen transition does the rest).
+    val select: (BarItem) -> Unit = { item ->
+        if (item.key != selectedKey) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        onSelect(item)
+    }
     Box(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             // Transparent strip for the part of the QR button above the bar.
@@ -80,12 +92,12 @@ fun AppBottomBar(items: List<BarItem>, selectedKey: String?, onSelect: (BarItem)
                         val selected = item.key == selectedKey
                         Column(
                             Modifier.weight(1f).heightIn(min = 48.dp)
-                                .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(item) }),
+                                .selectable(selected = selected, role = Role.Tab, onClick = { select(item) }),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top)
                         ) {
                             if (item.raised) Spacer(Modifier.size(IconSlot))
-                            else Icon(item.icon, null, tint = if (selected) c.selected else c.unselected, modifier = Modifier.size(IconSlot))
+                            else TabIcon(item, selected, c)
                             Text(
                                 item.label, style = BarLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                                 color = if (selected || item.raised) c.label else c.unselected,
@@ -102,6 +114,11 @@ fun AppBottomBar(items: List<BarItem>, selectedKey: String?, onSelect: (BarItem)
                 Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
                     if (item.raised) {
                         val selected = item.key == selectedKey
+                        // QR button: squeezes when pressed, springs back.
+                        val qrPress = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val pressed by qrPress.collectIsPressedAsState()
+                        val qrScale by animateFloatAsState(if (pressed) 0.86f else if (selected) 1.06f else 1f,
+                            spring(dampingRatio = 0.4f, stiffness = 600f), label = "qr")
                         Box(
                             Modifier.padding(top = (RaiseBy + 1.dp + TopPad + IconSlot - RaisedSize).coerceAtLeast(0.dp))
                                 .size(RaisedSize)
@@ -110,7 +127,8 @@ fun AppBottomBar(items: List<BarItem>, selectedKey: String?, onSelect: (BarItem)
                                     RoundedCornerShape(20.dp))
                                 // The tab below already says "Tạo QR" to screen readers.
                                 .clearAndSetSemantics { }
-                                .clickable { onSelect(item) },
+                                .graphicsLayer { scaleX = qrScale; scaleY = qrScale }
+                                .clickable(interactionSource = qrPress, indication = androidx.compose.material3.ripple()) { select(item) },
                             contentAlignment = Alignment.Center
                         ) { Icon(item.icon, null, tint = Color(0xFFF4F7FC), modifier = Modifier.size(24.dp)) }
                     }
@@ -118,4 +136,25 @@ fun AppBottomBar(items: List<BarItem>, selectedKey: String?, onSelect: (BarItem)
             }
         }
     }
+}
+
+/** Tab icon: springs up (bouncy) when the tab becomes selected, with a soft pill growing behind it. */
+@Composable
+private fun TabIcon(item: BarItem, selected: Boolean, c: BarColors) {
+    val scale by animateFloatAsState(if (selected) 1.18f else 1f, spring(dampingRatio = 0.32f, stiffness = 520f), label = "tabScale")
+    val pill by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "tabPill")
+    val tint by androidx.compose.animation.animateColorAsState(if (selected) c.selected else c.unselected, label = "tabTint")
+    Icon(
+        item.icon, null, tint = tint,
+        modifier = Modifier.size(IconSlot)
+            .drawBehind {
+                if (pill > 0.01f) {
+                    val w = 52.dp.toPx() * pill; val h = 30.dp.toPx()
+                    drawRoundRect(c.selected.copy(alpha = 0.18f * pill),
+                        topLeft = androidx.compose.ui.geometry.Offset((size.width - w) / 2, (size.height - h) / 2),
+                        size = androidx.compose.ui.geometry.Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2))
+                }
+            }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+    )
 }

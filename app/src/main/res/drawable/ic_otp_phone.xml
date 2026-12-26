@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone with a check (verification), from the design's inline SVG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="56dp" android:height="56dp" android:viewportWidth="56" android:viewportHeight="56">
+    <path android:fillColor="#FF1D2A40" android:strokeColor="#FF397BFF" android:strokeWidth="2" android:pathData="M20,6h16a6,6 0,0 1,6 6v32a6,6 0,0 1,-6 6h-16a6,6 0,0 1,-6 -6v-32a6,6 0,0 1,6 -6z" />
+    <path android:fillColor="#FF1755D1" android:pathData="M23,16h10a3,3 0,0 1,3 3v6a3,3 0,0 1,-3 3h-10a3,3 0,0 1,-3 -3v-6a3,3 0,0 1,3 -3z" />
+    <path android:strokeColor="#FF29D9A0" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M24,22L27,25L33,19" />
+    <path android:fillColor="#FF9AAAC1" android:pathData="M24,42h8a1,1 0,0 1,1 1v0a1,1 0,0 1,-1 1h-8a1,1 0,0 1,-1 -1v0a1,1 0,0 1,1 -1z" />
+</vector>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Speaker with a green check (account created), from the design's inline SVG. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="84dp" android:height="84dp" android:viewportWidth="84" android:viewportHeight="84">
+    <path android:fillColor="#291755D1" android:pathData="M42,8a34,34 0,1 1,0 68a34,34 0,1 1,0 -68z" />
+    <path android:fillColor="#FF1D2A40" android:strokeColor="#FF397BFF" android:strokeWidth="2" android:pathData="M36,20h12a12,12 0,0 1,12 12v20a12,12 0,0 1,-12 12h-12a12,12 0,0 1,-12 -12v-20a12,12 0,0 1,12 -12z" />
+    <path android:fillColor="#FF151F32" android:strokeColor="#FF397BFF" android:strokeWidth="1.5" android:pathData="M30,28a12,4 0,1 0,24 0a12,4 0,1 0,-24 0z" />
+    <path android:fillColor="#FF0B1220" android:strokeColor="#FF29D9A0" android:strokeWidth="2" android:pathData="M42,36a10,10 0,1 1,0 20a10,10 0,1 1,0 -20z" />
+    <path android:strokeColor="#FF29D9A0" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M38,46L41,49L47,43" />
+</vector>

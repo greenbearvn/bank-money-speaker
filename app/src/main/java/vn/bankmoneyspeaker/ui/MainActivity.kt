@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import vn.bankmoneyspeaker.ui.theme.ThemeMode
 import vn.bankmoneyspeaker.ui.theme.ThemeSchedule
 import vn.bankmoneyspeaker.ui.theme.rememberIsDark
@@ -53,12 +55,17 @@ import vn.bankmoneyspeaker.ui.pos.PosTxScreen
 import vn.bankmoneyspeaker.ui.pos.PosAccountsScreen
 import vn.bankmoneyspeaker.ui.pos.PosUsersScreen
 import vn.bankmoneyspeaker.ui.pos.PosAuditScreen
+import vn.bankmoneyspeaker.ui.pos.PosUnclassifiedScreen
+import vn.bankmoneyspeaker.ui.pos.PosQrSettingsScreen
+import vn.bankmoneyspeaker.ui.pos.PosMyAccountScreen
 import vn.bankmoneyspeaker.ui.qr.BankPickerScreen
 import vn.bankmoneyspeaker.ui.qr.QrDetailScreen
+import vn.bankmoneyspeaker.ui.qr.QrEditScreen
 import vn.bankmoneyspeaker.ui.qr.QrDisplayScreen
 import vn.bankmoneyspeaker.ui.qr.QrAccountBookScreen
 import vn.bankmoneyspeaker.ui.qr.QrHistoryScreen
-import vn.bankmoneyspeaker.ui.qr.QrHomeScreen
+import vn.bankmoneyspeaker.ui.qr.QrCreateScreen
+import vn.bankmoneyspeaker.ui.qr.QrAccountEditScreen
 import vn.bankmoneyspeaker.ui.qr.QrViewModel
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
@@ -74,7 +81,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
+import androidx.navigation.compose.composable as navComposable
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NamedNavArgument
+import androidx.navigation.NavBackStackEntry
+import androidx.compose.animation.AnimatedContentScope
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import vn.bankmoneyspeaker.BankMoneySpeakerApp
@@ -110,7 +121,23 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            BankMoneySpeakerTheme(darkTheme = dark, dynamicColor = s?.dynamicColor ?: false) { AppRoot() }
+            BankMoneySpeakerTheme(darkTheme = dark, dynamicColor = s?.dynamicColor ?: false) {
+                // Account gate (docs/AUTH_DESIGN.md): the speaker keeps working in the background either way.
+                val authVm: vn.bankmoneyspeaker.ui.auth.AuthViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                val session by authVm.session.collectAsState()
+                val welcome by authVm.welcome.collectAsState()
+                val setupSkipped by authVm.setupSkipped.collectAsState()
+                when {
+                    session is vn.bankmoneyspeaker.auth.Session.Loading ->
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.surface))
+                    session !is vn.bankmoneyspeaker.auth.Session.LoggedIn || welcome -> vn.bankmoneyspeaker.ui.auth.AuthFlow(authVm, welcome)
+                    // New account (or setup not finished yet): "Thiết lập loa báo tiền" first.
+                    !(session as vn.bankmoneyspeaker.auth.Session.LoggedIn).account.setupDone && !setupSkipped ->
+                        vn.bankmoneyspeaker.ui.auth.SetupScreen(authVm)
+                    else -> AppRoot()
+                }
+            }
         }
     }
 
@@ -141,6 +168,11 @@ private object QrRoutes {
     const val DETAIL = "qr/detail/{id}"
     const val HISTORY = "qr/history"
     const val FAVORITES = "qr/accounts"
+    const val EDIT_ACCOUNT = "qr/accounts/edit"
+    /** Redesigned QR screens draw their own header (design "Tạo QR thanh toán"). */
+    const val EDIT = "qr/edit/{id}"
+    fun edit(id: Long) = "qr/edit/$id"
+    val OWN_HEADER = setOf("qr", BANKS, HISTORY, FAVORITES, EDIT_ACCOUNT, "qr/detail/{id}", EDIT)
     const val DISPLAY = "qr/display/{id}"
     fun display(id: Long) = "qr/display/$id"
     fun detail(id: Long) = "qr/detail/$id"
@@ -165,6 +197,14 @@ private object PosRoutes {
     const val USERS = "pos/users"
     const val AUDIT = "pos/audit"
     const val CASHFLOW = "pos/cashflow"
+    const val UNCLASSIFIED = "pos/unclassified"
+    const val QR_SETTINGS = "pos/qr-settings"
+    const val MY_ACCOUNT = "pos/account"
+    /** Redesigned POS screens draw their own header (design "Bán hàng"). */
+    const val SESSIONS = "pos/sessions"
+    const val ARCHIVE = "pos/archive"
+    const val ARCHIVE_SETTINGS = "pos/archive-settings"
+    val OWN_HEADER = setOf(EXCEPTIONS, UNCLASSIFIED, QR_SETTINGS, MY_ACCOUNT, ORDER, SESSIONS, ARCHIVE, ARCHIVE_SETTINGS)
     const val REPORTS = "pos/reports"
     const val REPORT_OVERVIEW = "pos/reports/overview"
     const val REPORT_TIMELINE = "pos/reports/timeline"
@@ -209,6 +249,35 @@ private object PosRoutes {
     }
 }
 
+/**
+ * Every screen sits on an opaque background, so the sliding transitions (NavMotion) never show two screens through each
+ * other.
+ */
+private fun NavGraphBuilder.composable(
+    route: String,
+    arguments: List<NamedNavArgument> = emptyList(),
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit
+) = navComposable(route, arguments = arguments) { entry ->
+    val scope = this
+    androidx.compose.foundation.layout.Box(
+        Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+    ) { scope.content(entry) }
+}
+
+/** Bottom-bar tab (index) a route belongs to, for the screen transitions (NavMotion). */
+private fun tabOf(route: String?): Int? {
+    if (route == null) return null
+    Destination.entries.indexOfFirst { it.route == route }.takeIf { it >= 0 }?.let { return it }
+    val d = when {
+        route.startsWith("qr/") -> Destination.QR
+        route.startsWith("pos/") -> Destination.POS
+        route.startsWith("settings/") -> Destination.SETTINGS
+        route.startsWith("history/") -> Destination.HISTORY
+        else -> null
+    }
+    return d?.let { Destination.entries.indexOf(it) }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppRoot() {
@@ -232,7 +301,9 @@ private fun AppRoot() {
         session = { go("pos/session/$it") }, order = { go("pos/order/$it") }, display = { go("pos/display/$it") },
         exceptions = { go(PosRoutes.EXCEPTIONS) }, tx = { go("pos/tx/$it") }, accounts = { go(PosRoutes.ACCOUNTS) },
         users = { go(PosRoutes.USERS) }, audit = { go(PosRoutes.AUDIT) }, back = { navController.popBackStack() },
-        cashFlow = { go(PosRoutes.CASHFLOW) }, reports = { go(PosRoutes.REPORTS) }
+        cashFlow = { go(PosRoutes.CASHFLOW) }, reports = { go(PosRoutes.REPORTS) },
+        unclassified = { go(PosRoutes.UNCLASSIFIED) }, qrSettings = { go(PosRoutes.QR_SETTINGS) }, myAccount = { go(PosRoutes.MY_ACCOUNT) },
+        sessions = { go(PosRoutes.SESSIONS) }, archive = { go(PosRoutes.ARCHIVE) }, archiveSettings = { go(PosRoutes.ARCHIVE_SETTINGS) }
     )
     val cashVm: CashFlowViewModel = viewModel()
     val cashNav = CashFlowNav(suppliers = { go(PosRoutes.SUPPLIERS) }, purchases = { go(PosRoutes.PURCHASES) },
@@ -253,7 +324,8 @@ private fun AppRoot() {
             // Home draws its own header (design "Bold Smart POS"), so no app bar there.
             // Home and the settings screens draw their own headers (design), so no app bar there.
             if (!fullscreen && currentRoute != Destination.HOME.route && currentRoute?.startsWith("settings") != true &&
-                currentRoute?.startsWith("history") != true) CenterAlignedTopAppBar(
+                currentRoute?.startsWith("history") != true && currentRoute != Destination.POS.route &&
+                currentRoute !in PosRoutes.OWN_HEADER && currentRoute !in QrRoutes.OWN_HEADER) CenterAlignedTopAppBar(
                 title = {
                     Text(
                         QrRoutes.title(currentRoute) ?: PosRoutes.title(currentRoute)
@@ -286,7 +358,11 @@ private fun AppRoot() {
         NavHost(
             navController = navController,
             startDestination = Destination.HOME.route,
-            modifier = if (fullscreen) Modifier else Modifier.padding(padding)
+            modifier = if (fullscreen) Modifier else Modifier.padding(padding),
+            enterTransition = vn.bankmoneyspeaker.ui.common.NavMotion.enter(::tabOf),
+            exitTransition = vn.bankmoneyspeaker.ui.common.NavMotion.exit(::tabOf),
+            popEnterTransition = vn.bankmoneyspeaker.ui.common.NavMotion.popEnter(::tabOf),
+            popExitTransition = vn.bankmoneyspeaker.ui.common.NavMotion.popExit(::tabOf)
         ) {
             composable(Destination.HOME.route) {
                 fun tab(route: String) = navController.navigate(route) {
@@ -331,27 +407,35 @@ private fun AppRoot() {
             }
 
             composable(Destination.QR.route) {
-                QrHomeScreen(
+                QrCreateScreen(
                     vm = qrVm,
-                    onPickBank = { navController.navigate(QrRoutes.BANKS) },
-                    onCreated = { id -> navController.navigate(QrRoutes.detail(id)) },
                     onHistory = { navController.navigate(QrRoutes.HISTORY) },
-                    onFavorites = { navController.navigate(QrRoutes.FAVORITES) }
+                    onCreated = { id -> navController.navigate(QrRoutes.detail(id)) },
+                    onAddAccount = { qrVm.startAddAccount(); navController.navigate(QrRoutes.EDIT_ACCOUNT) },
+                    onManageAccounts = { navController.navigate(QrRoutes.FAVORITES) }
                 )
             }
-            composable(QrRoutes.BANKS) { BankPickerScreen(qrVm, onPicked = { navController.popBackStack() }) }
+            composable(QrRoutes.BANKS) { BankPickerScreen(qrVm, onBack = { navController.popBackStack() }) }
+            composable(QrRoutes.EDIT_ACCOUNT) {
+                QrAccountEditScreen(qrVm, onBack = { navController.popBackStack() }, onPickBank = { navController.navigate(QrRoutes.BANKS) })
+            }
             composable(QrRoutes.DETAIL, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                 val id = entry.arguments?.getLong("id") ?: 0L
                 QrDetailScreen(qrVm, id,
-                    onNewQr = { navController.popBackStack(Destination.QR.route, inclusive = false) },
+                    onBack = { navController.popBackStack() },
                     onDisplay = { navController.navigate(QrRoutes.display(id)) },
-                    onEdit = { navController.popBackStack(Destination.QR.route, inclusive = false) })
+                    onEdit = { navController.navigate(QrRoutes.edit(id)) },
+                    onNewQr = { navController.popBackStack(Destination.QR.route, inclusive = false) },
+                    onBook = { navController.navigate(QrRoutes.FAVORITES) })
+            }
+            composable(QrRoutes.EDIT, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                QrEditScreen(qrVm, entry.arguments?.getLong("id") ?: 0L, onBack = { navController.popBackStack() })
             }
             composable(QrRoutes.DISPLAY, arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
                 QrDisplayScreen(qrVm, entry.arguments?.getLong("id") ?: 0L, onClose = { navController.popBackStack() })
             }
             composable(QrRoutes.HISTORY) {
-                QrHistoryScreen(qrVm,
+                QrHistoryScreen(qrVm, onBack = { navController.popBackStack() },
                     onOpen = { id -> navController.navigate(QrRoutes.detail(id)) },
                     onReuse = { navController.popBackStack(Destination.QR.route, inclusive = false) })
             }
@@ -364,6 +448,12 @@ private fun AppRoot() {
                     onNext = { next -> navController.navigate("pos/display/$next") { popUpTo(PosRoutes.DISPLAY) { inclusive = true } } })
             }
             composable(PosRoutes.EXCEPTIONS) { PosExceptionsScreen(posVm, posNav) }
+            composable(PosRoutes.UNCLASSIFIED) { OwnerOnly(isOwner) { PosUnclassifiedScreen(posVm, cashVm, posNav) } }
+            composable(PosRoutes.QR_SETTINGS) { PosQrSettingsScreen(posVm, posNav) }
+            composable(PosRoutes.MY_ACCOUNT) { PosMyAccountScreen(posVm, posNav) }
+            composable(PosRoutes.SESSIONS) { vn.bankmoneyspeaker.ui.pos.PosSessionsScreen(posVm, posNav) }
+            composable(PosRoutes.ARCHIVE) { OwnerOnly(isOwner) { vn.bankmoneyspeaker.ui.pos.PosArchiveScreen(posVm, posNav) } }
+            composable(PosRoutes.ARCHIVE_SETTINGS) { OwnerOnly(isOwner) { vn.bankmoneyspeaker.ui.pos.PosArchiveSettingsScreen(posVm, posNav) } }
             composable(PosRoutes.TX, arguments = idArg) { e -> PosTxScreen(posVm, e.arguments?.getLong("id") ?: 0L, posNav) }
             composable(PosRoutes.ACCOUNTS) { PosAccountsScreen(posVm) }
             composable(PosRoutes.USERS) { PosUsersScreen(posVm) }
@@ -396,7 +486,10 @@ private fun AppRoot() {
                 OwnerOnly(isOwner) { PurchaseDetailScreen(cashVm, e.arguments?.getLong("id") ?: 0L) }
             }
             composable(QrRoutes.FAVORITES) {
-                QrAccountBookScreen(qrVm, onUse = { navController.popBackStack(Destination.QR.route, inclusive = false) })
+                QrAccountBookScreen(qrVm, onBack = { navController.popBackStack() },
+                    onAdd = { qrVm.startAddAccount(); navController.navigate(QrRoutes.EDIT_ACCOUNT) },
+                    onEdit = { a -> qrVm.startEditAccount(a); navController.navigate(QrRoutes.EDIT_ACCOUNT) },
+                    onUse = { navController.popBackStack(Destination.QR.route, inclusive = false) })
             }
         }
     }

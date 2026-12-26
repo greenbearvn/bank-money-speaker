@@ -29,6 +29,8 @@ class AppContainer(context: Context) {
 
     val database: AppDatabase = AppDatabase.create(context)
     val settingsRepository = SettingsRepository(context)
+    /** App accounts and login session (docs/AUTH_DESIGN.md). */
+    val accountRepository = vn.bankmoneyspeaker.auth.AccountRepository(context, appScope)
     val transactionRepository = TransactionRepository(database)
     val tts = TextToSpeechManager(context)
     /** Thiết bị đang phát (loa máy / loa Bluetooth / tai nghe). */

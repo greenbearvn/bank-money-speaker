@@ -115,6 +115,24 @@ class PosRepository(
         return null
     }
 
+    /**
+     * The app login replaces the POS PIN (docs/POS_DESIGN.md, "Đăng nhập"): until per-account roles exist, the logged-in
+     * app account acts as the shop owner. Uses the existing owner, or creates one named after the account the first time.
+     */
+    suspend fun signInAsOwner(accountName: String): PosUserEntity = db.withTransaction {
+        _currentUser.value?.takeIf { it.active && it.roleEnum == Role.OWNER }?.let { return@withTransaction it }
+        val existing = dao.activeUsers().firstOrNull { it.roleEnum == Role.OWNER }
+        val u = existing ?: run {
+            val base = accountName.trim().replace(Regex("\\s+"), " ").take(40).ifEmpty { "Chủ cửa hàng" }
+            val name = if (dao.countByName(base) == 0) base else "$base (chủ)".take(40)
+            val user = newUser(name, PinHasher.randomUnusedPin(), Role.OWNER)
+            user.copy(id = dao.insertUser(user)).also { audit("SETUP_OWNER", "Chủ cửa hàng theo tài khoản đăng nhập: ${it.name}", by = it) }
+        }
+        _currentUser.value = u
+        audit("LOGIN", "Đăng nhập bằng tài khoản app", by = u)
+        u
+    }
+
     suspend fun logout() {
         val u = _currentUser.value ?: return
         db.withTransaction { audit("LOGOUT", by = u) }
@@ -129,6 +147,9 @@ class PosRepository(
         val salt = PinHasher.newSalt()
         return PosUserEntity(name = n, role = role.name, pinHash = PinHasher.hash(pin, salt), pinSalt = salt, createdAt = now())
     }
+
+    /** Add a member without a PIN (PIN login is off until per-account roles exist). */
+    suspend fun addMember(name: String, role: Role = Role.STAFF) = addStaff(name, PinHasher.randomUnusedPin(), role)
 
     suspend fun addStaff(name: String, pin: String, role: Role = Role.STAFF) = db.withTransaction {
         require(Permission.MANAGE_USERS)
@@ -389,6 +410,7 @@ class PosRepository(
 
     // ============================================================ Ngoại lệ (OWNER)
 
+    val sessionStats: Flow<List<vn.bankmoneyspeaker.data.db.SessionStats>> = dao.observeSessionStats()
     val exceptions: Flow<List<PosTransactionEntity>> = dao.observeExceptions()
     val allTransactions: Flow<List<PosTransactionEntity>> = dao.observeAllTx()
     val auditLog: Flow<List<PosAuditEntity>> = dao.observeAudit()

@@ -28,8 +28,20 @@ interface PosDao {
     // ---------------- Phiên
     @Insert suspend fun insertSession(s: PosSessionEntity): Long
     @Update suspend fun updateSession(s: PosSessionEntity)
-    @Query("SELECT * FROM pos_sessions ORDER BY (status = 'OPEN') DESC, number DESC LIMIT 300") fun observeSessions(): Flow<List<PosSessionEntity>>
+    @Query("SELECT * FROM pos_sessions ORDER BY (status = 'OPEN') DESC, number DESC LIMIT 5000") fun observeSessions(): Flow<List<PosSessionEntity>>
     @Query("SELECT * FROM pos_sessions WHERE id = :id") suspend fun session(id: Long): PosSessionEntity?
+    /** Figures of every session for "Bán hàng" / "Phiên bán hàng" (received money counts confirmed payments only). */
+    @Query(
+        "SELECT s.id AS sessionId, " +
+            "(SELECT COUNT(*) FROM pos_orders o WHERE o.sessionId = s.id) AS orders, " +
+            "(SELECT COUNT(*) FROM pos_orders o WHERE o.sessionId = s.id AND o.status = 'PAID') AS paidOrders, " +
+            "(SELECT COUNT(*) FROM pos_orders o WHERE o.sessionId = s.id AND o.status IN ('PENDING','MANUAL_REVIEW')) AS pendingOrders, " +
+            "(SELECT COUNT(*) FROM pos_transactions t JOIN pos_orders o ON t.orderId = o.id WHERE o.sessionId = s.id AND t.status != 'REJECTED') AS transactions, " +
+            "(SELECT COALESCE(SUM(t.amount), 0) FROM pos_transactions t JOIN pos_orders o ON t.orderId = o.id WHERE o.sessionId = s.id AND t.status IN ('AUTO_PAID','RESOLVED_PAID')) AS received, " +
+            "(SELECT COUNT(*) FROM pos_transactions t JOIN pos_orders o ON t.orderId = o.id WHERE o.sessionId = s.id AND t.status IN ('UNDERPAID','MANUAL_REVIEW','UNMATCHED')) AS openExceptions " +
+            "FROM pos_sessions s"
+    )
+    fun observeSessionStats(): Flow<List<SessionStats>>
     @Query("SELECT * FROM pos_sessions WHERE id = :id") fun observeSession(id: Long): Flow<PosSessionEntity?>
     @Query("SELECT COALESCE(MAX(number), 0) FROM pos_sessions") suspend fun maxSessionNumber(): Long
     @Query("SELECT code FROM pos_sessions WHERE code LIKE :prefix || '%'") suspend fun sessionCodesStartingWith(prefix: String): List<String>
@@ -79,3 +91,14 @@ interface PosDao {
     @Insert suspend fun insertAudit(a: PosAuditEntity): Long
     @Query("SELECT * FROM pos_audit_logs ORDER BY at DESC, id DESC LIMIT 1000") fun observeAudit(): Flow<List<PosAuditEntity>>
 }
+
+/** Row of [PosDao.observeSessionStats]. */
+data class SessionStats(
+    val sessionId: Long,
+    val orders: Int,
+    val paidOrders: Int,
+    val pendingOrders: Int,
+    val transactions: Int,
+    val received: Long,
+    val openExceptions: Int
+)

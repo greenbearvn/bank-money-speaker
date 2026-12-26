@@ -145,7 +145,11 @@ Sau mỗi đơn PAID, app tự tạo đơn không định số tiền + QR cho k
 | Confirm / Reject / Link | ✔ | ✘ |
 | Tài khoản ngân hàng, nhân viên, nhật ký, cài đặt bán hàng | ✔ | ✘ |
 
-* PIN 4–8 số, lưu dạng PBKDF2-SHA256 + salt riêng từng người (không lưu PIN gốc). Sai 5 lần → khoá 30 giây.
+* **Đăng nhập (12/2026): đã bỏ PIN.** Đang chuyển sang phân quyền theo tài khoản đăng nhập app (docs/AUTH_DESIGN.md).
+  Tạm thời: đã đăng nhập app là vào thẳng Bán hàng với vai trò **OWNER**: dùng OWNER đang có, chưa có thì tạo theo tên
+  tài khoản. Không còn màn nhập PIN, đổi PIN, đặt PIN nhân viên; thêm nhân viên chỉ cần tên và vai trò (mã PIN ngẫu nhiên,
+  không ai biết, chỉ để giữ cấu trúc dữ liệu). Đăng xuất ở "Tài khoản của tôi" thoát cả Bán hàng lẫn tài khoản app; loa vẫn báo tiền.
+* (Cũ, chưa dùng) PIN 4–8 số, lưu dạng PBKDF2-SHA256 + salt riêng từng người. Sai 5 lần → khoá 30 giây.
 * Phải luôn còn ít nhất một OWNER đang hoạt động.
 
 ## 7. Nhật ký thao tác (audit)

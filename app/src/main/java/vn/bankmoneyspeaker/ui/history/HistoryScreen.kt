@@ -176,12 +176,12 @@ private fun OverviewCard(st: HistoryUiState, today: LocalDate, onDate: (DatePres
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Amount("Tiền vào", HistoryText.signed(st.overview.credit, true), R.drawable.ic_south_west, Emerald, Modifier.weight(1f))
-            Amount("Tiền ra", HistoryText.signed(st.overview.debit, false), R.drawable.ic_north_east, Coral, Modifier.weight(1f))
+            Amount("Tiền vào", if (st.loaded) HistoryText.signed(st.overview.credit, true) else "…", R.drawable.ic_south_west, Emerald, Modifier.weight(1f))
+            Amount("Tiền ra", if (st.loaded) HistoryText.signed(st.overview.debit, false) else "…", R.drawable.ic_north_east, Coral, Modifier.weight(1f))
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(text.copy(alpha = 0.15f)))
         Row {
-            Text("${st.overview.count} giao dịch", Modifier.weight(1f), style = SType.BodySm, color = text.copy(alpha = 0.85f))
+            Text(if (st.loaded) "${st.overview.count} giao dịch" else "Đang tải…", Modifier.weight(1f), style = SType.BodySm, color = text.copy(alpha = 0.85f))
             Text(if (st.speakerOn) "Loa đang hoạt động" else "Loa đang tắt", style = SType.LabelMd, color = if (st.speakerOn) Emerald else Color(0xFF9AAAC1))
         }
     }

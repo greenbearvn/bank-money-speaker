@@ -37,6 +37,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setQuietEnd(v: Int) = launch { repo.setQuietEnd(v) }
     fun setNotificationSource(v: Boolean) = launch { repo.setNotificationSourceEnabled(v) }
     fun setSmsSource(v: Boolean) = launch { repo.setSmsSourceEnabled(v) }
+    fun setHideBankNotifications(v: Boolean) = launch { repo.setHideBankNotifications(v) }
     fun setSpeechRate(v: Float) = launch { repo.setSpeechRate(v) }
     fun setPitch(v: Float) = launch { repo.setTtsPitch(v) }
 
@@ -195,6 +196,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         if (backup != null) repo.restoreVoice(backup)
         onDone(backup != null)
     }
+
+    /** Logged-in account (Cài đặt › Tài khoản). */
+    val session = container.accountRepository.session
+    fun logout() = launch { container.accountRepository.logout() }
 
     private fun launch(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

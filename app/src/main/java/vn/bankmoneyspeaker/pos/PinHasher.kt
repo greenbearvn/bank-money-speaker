@@ -13,6 +13,9 @@ object PinHasher {
 
     fun isValidPin(pin: String) = PIN_REGEX.matches(pin)
 
+    /** Random 8-digit PIN nobody knows: members are stored with it while PIN login is off. */
+    fun randomUnusedPin(random: SecureRandom = SecureRandom()): String = (1..8).joinToString("") { random.nextInt(10).toString() }
+
     fun newSalt(): String = ByteArray(16).also { SecureRandom().nextBytes(it) }.toHex()
 
     fun hash(pin: String, salt: String): String {

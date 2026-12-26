@@ -39,7 +39,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Tài khoản admin tạm để thử đăng nhập (chỉ bản debug; xem docs/DEV_ACCOUNT.md). Bản release không có.
+            buildConfigField("String", "DEV_ACCOUNT_PHONE", "\"0900000001\"")
+            buildConfigField("String", "DEV_ACCOUNT_PASSWORD", "\"LoaAdmin2026\"")
+        }
         release {
+            buildConfigField("String", "DEV_ACCOUNT_PHONE", "\"\"")
+            buildConfigField("String", "DEV_ACCOUNT_PASSWORD", "\"\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
